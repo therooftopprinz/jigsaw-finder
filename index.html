@@ -69,7 +69,7 @@ window.addEventListener('DOMContentLoaded',()=>{
 <div id="localInstall"><p>For installation, open the hosted version of Piecefinder over HTTPS in your browser. The downloaded file can run directly without installation.</p></div>
 <div id="browserInstall"><p><b>Android Chrome</b><br>Open ⋮ → Install and create shortcut → Install. Some versions call this Add to Home screen.</p><p><b>iPhone or iPad</b><br>In Safari, tap Share → Add to Home Screen. Enable Open as Web App if shown, then tap Add.</p><p><b>Desktop</b><br>Use the install icon in the address bar or the browser’s app menu. If you’re in a preview, open this page directly in Chrome or Edge.</p><button id="installNow" hidden class="primary">Install now</button></div>
 <p>Photos are processed on this device. Opening the installed app may require an internet connection.</p></dialog>
-<dialog id=info><h2>Matching camera photos<i></i><button onclick="info.close()">Close</button></h2><p>For live AR, load and straighten the reference first. Tap Live AR and aim the rear camera at up to 16 pieces. Hold still until the numbers appear. Calibrate against a rectangular mat and keep the camera fixed afterward. Markers refresh periodically and can lag movement. Freeze stops the camera.</p><p>1. Use Photo on each panel. Photograph the finished picture or box art and a separate batch of face-up pieces. Avoid glare and shadows.</p><p>2. Check the detected corners. Drag them to crop and straighten the picture or mat. Enter the actual width divided by height for precise proportions. Use Full frame for straight overhead photos.</p><p>3. Adjust Separation to remove the background. If a piece is missed, use Select area and drag a tight rectangle around it. Remove unwanted detections using the piece cards.</p><p>4. Match pieces compares SIFT features and checks their geometry. The number of agreeing points is evidence, not a probability. Inspect repetitive patterns and low-detail pieces carefully.</p><p>5. Choose a piece, tap Place manually and drag on the reference. Rotate and scale as needed. Turn placement mode off to pan when zoomed. Matching again replaces manual edits. Save map exports the current placements at full working size.</p></dialog>
+<dialog id=info><h2>Matching camera photos<i></i><button onclick="info.close()">Close</button></h2><p>For live AR, load and straighten the reference first. Tap Live AR and aim the rear camera at up to 16 pieces. Hold still until the numbers appear. Calibrate against a rectangular mat and keep the camera fixed afterward. Markers refresh periodically and can lag movement. Freeze stops the camera.</p><p>Matching outline colors mark connected groups of likely neighbors. Cyan marks isolated matches and gray marks unplaced camera pieces. The estimate uses projected piece edges. Freeze and select a piece to see its direct neighbors.</p><p>1. Use Photo on each panel. Photograph the finished picture or box art and a separate batch of face-up pieces. Avoid glare and shadows.</p><p>2. Check the detected corners. Drag them to crop and straighten the picture or mat. Enter the actual width divided by height for precise proportions. Use Full frame for straight overhead photos.</p><p>3. Adjust Separation to remove the background. If a piece is missed, use Select area and drag a tight rectangle around it. Remove unwanted detections using the piece cards.</p><p>4. Match pieces compares SIFT features and checks their geometry. The number of agreeing points is evidence, not a probability. Inspect repetitive patterns and low-detail pieces carefully.</p><p>5. Choose a piece, tap Place manually and drag on the reference. Rotate and scale as needed. Turn placement mode off to pan when zoomed. Matching again replaces manual edits. Save map exports the current placements at full working size.</p></dialog>
 <script>
 const $=id=>document.getElementById(id),ctx=c=>c.getContext('2d',{willReadFrequently:true}),canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h}),pi=Math.PI,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),data=c=>ctx(c).getImageData(0,0,c.width,c.height),statusText=t=>$('status').textContent=t;
 let photos=[],raw=[],corners=[],pieces=[],current=0,epoch=0,moving=false,boxing=false,Z=1,cx,cy,cache,side,quad,src,drag,rect,example=true;
@@ -189,17 +189,82 @@ for(let k=0;k<end;k++){let j=Q[k],t=4*((Math.floor(j/w)-o.y)*C.width+j%w-o.x);fo
 g.putImageData(d,0,0);pieces.push({...o,img:C});if(pieces.length===120)break}
 refresh()}
 function label(g,x,y,n,r){g.save();g.translate(x,y);g.fillStyle=n===current?'#e75427':'#105e55';g.strokeStyle='white';g.lineWidth=r*.12;g.beginPath();g.arc(0,0,r,0,pi*2);g.fill();g.stroke();g.fillStyle='white';g.font='bold '+r+'px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillText(n+1,0,0);g.restore()}
-function drawBoard(c,z,X,Y,show){let ref=photos[0];c.width=ref?.width||600;c.height=ref?.height||400;let g=ctx(c);if(!ref)return;g.scale(z,z);g.translate(c.width/(2*z)-X,c.height/(2*z)-Y);g.drawImage(ref,0,0);if(!show)return;
+// Trace mask boundaries in piece coordinates. Cache edges between camera repaints.
+function silhouette(piece){
+ if(piece.edges)return piece.edges;
+ const {img}=piece,w=img.width,h=img.height,d=data(img).data,edges=[];
+ const solid=(x,y)=>x>=0&&x<w&&y>=0&&y<h&&d[4*(y*w+x)+3]>127;
+ let area=0;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(solid(x,y)){
+   area++;
+   if(!solid(x,y-1))edges.push([x,y,x+1,y]);
+   if(!solid(x+1,y))edges.push([x+1,y,x+1,y+1]);
+   if(!solid(x,y+1))edges.push([x+1,y+1,x,y+1]);
+   if(!solid(x-1,y))edges.push([x,y+1,x,y]);
+ }
+ piece.span=Math.sqrt(area);
+ return piece.edges=edges;
+}
+function adjacency(){
+ const signature=pieces.map(p=>p.pose);
+ if(adjacency.last?.length===pieces.length&&signature.every((p,i)=>p===adjacency.last[i]&&pieces[i]===adjacency.items[i]))return;
+ adjacency.last=signature;adjacency.items=pieces.slice();
+ const shapes=pieces.map((p,i)=>{
+   p.tint=p.pose?'#00dcff':'#c9d1dc';p.near=[];
+   if(!p.pose)return null;
+   const edges=silhouette(p),{x,y,a,s}=p.pose,co=Math.cos(a)*s,si=Math.sin(a)*s;
+   const at=(u,v)=>({x:x+co*(u-p.img.width/2)-si*(v-p.img.height/2),y:y+si*(u-p.img.width/2)+co*(v-p.img.height/2)});
+   let pts=[];
+   for(let k=0,n=Math.min(197,edges.length);k<n;k++){const e=edges[Math.floor(k*edges.length/n)];pts.push(at(e[0],e[1]))}
+   return {i,pts,center:at(p.img.width/2,p.img.height/2),side:p.span*s};
+ });
+ for(let a of shapes)if(a)for(let b of shapes)if(b&&a.i<b.i){
+   const side=(a.side+b.side)/2,d=dist(a.center,b.center);
+   if(!side||d<side*.66||d>side*1.34||Math.min(a.side,b.side)<side*.68)continue;
+   // Require an extended shared boundary, not just a corner contact.
+   const limit=(side*.085)**2;
+   function close(u,v){
+     let n=0;
+     for(const p of u.pts)if(v.pts.some(q=>(p.x-q.x)**2+(p.y-q.y)**2<limit))n++;
+     return n>=u.pts.length*.105;
+   }
+   if(close(a,b)&&close(b,a)){pieces[a.i].near.push(b.i);pieces[b.i].near.push(a.i)}
+ }
+ const palette=['#76ff43','#ff58d0','#ffda31','#b898ff','#ff8138','#37ffba','#ff5479','#a9baff'];
+ let seen=new Set(),k=0;
+ pieces.forEach((p,i)=>{
+   if(seen.has(i)||!p.near.length)return;
+   const todo=[i],color=palette[k++%palette.length];
+   while(todo.length){let j=todo.pop();if(seen.has(j))continue;seen.add(j);pieces[j].tint=color;todo.push(...pieces[j].near)}
+ });
+}
+function outline(g,p,width,projected=false){
+ const edges=silhouette(p);
+ g.save();g.beginPath();g.lineCap='round';
+ if(projected&&cal){
+   for(const [x,y,u,v] of edges){
+     const a=project({x:x+p.x,y:y+p.y},photos[1]),b=project({x:u+p.x,y:v+p.y},photos[1]);
+     g.moveTo(a.x,a.y);g.lineTo(b.x,b.y)
+   }
+ }else{
+   g.translate(p.x,p.y);
+   for(const [x,y,u,v] of edges){g.moveTo(x,y);g.lineTo(u,v)}
+ }
+ g.strokeStyle='#102126cf';g.lineWidth=width*1.65;g.stroke();
+ g.strokeStyle=p.tint;g.lineWidth=width;g.stroke();g.restore()
+}
+
+function drawBoard(c,z,X,Y,show){adjacency();let ref=photos[0];c.width=ref?.width||600;c.height=ref?.height||400;let g=ctx(c);if(!ref)return;g.scale(z,z);g.translate(c.width/(2*z)-X,c.height/(2*z)-Y);g.drawImage(ref,0,0);if(!show)return;
 let r=Math.max(c.width,c.height)*.021/z;
-pieces.forEach(({img,pose:p},i)=>{if(!p)return;g.save();g.translate(p.x,p.y);g.rotate(p.a);g.scale(p.s,p.s);let x=-img.width/2,y=-img.height/2;g.shadowColor='#10272199';g.shadowBlur=6;g.drawImage(img,x,y);g.strokeStyle='white';g.lineWidth=r*.27/p.s;g.strokeRect(x,y,img.width,img.height);g.lineWidth*=.55;g.strokeStyle=i===current?'#ff652d':'#10695c';g.strokeRect(x,y,img.width,img.height);g.restore();label(g,p.x,p.y,i,r)})}
+pieces.forEach(({img,pose:p},i)=>{if(!p)return;g.save();g.translate(p.x,p.y);g.rotate(p.a);g.scale(p.s,p.s);let x=-img.width/2,y=-img.height/2;g.shadowColor='#10272199';g.shadowBlur=6;g.drawImage(img,x,y);g.shadowBlur=0;g.translate(x,y);outline(g,{...pieces[i],x:0,y:0},r*.18/p.s);g.restore();label(g,p.x,p.y,i,r)})}
 function paint(){drawBoard(board,Z,cx,cy,overlay.checked);let c=photos[1];tray.width=c?.width||400;tray.height=c?.height||400;if(!c)return;let g=ctx(tray);g.drawImage(c,0,0);let r=Math.max(c.width,c.height)*.031;
-pieces.forEach(({x,y,img},i)=>{if(i===current){g.strokeStyle='#ec612d';g.lineWidth=r*.11;g.strokeRect(x-4,y-4,img.width+8,img.height+8)}label(g,clamp(x,r,c.width-r),clamp(y,r,c.height-r),i,r)});
+pieces.forEach(({x,y,img},i)=>{if(pieces[i].pose)outline(g,pieces[i],r*.17);if(i===current){g.strokeStyle='#ec612d';g.lineWidth=r*.11;g.strokeRect(x-4,y-4,img.width+8,img.height+8)}label(g,clamp(x,r,c.width-r),clamp(y,r,c.height-r),i,r)});
 if(rect){g.strokeStyle='#ed6030';g.lineWidth=3;g.strokeRect(...rect)}}
 function zoom(dir){Z=dir?clamp(Z*2**dir,1,16):1;let c=photos[0];if(c&&(Z===1||!cx)){cx=c.width/2;cy=c.height/2}percent.textContent=Z*100+'%';paint()}
 function saveMap(){let c=canvas(1,1),im=photos[0];if(!im)return;drawBoard(c,1,im.width/2,im.height/2,true);let a=document.createElement('a');a.download='piece-map.png';a.href=c.toDataURL();a.click()}
-function refresh(){document.body.classList.toggle("live",live);let p=pieces[current],v=p?.pose;match.disabled=!photos[0]||!pieces.length;count.textContent=pieces.filter(a=>a.pose).length+' / '+pieces.length+' placed';statusText(!photos[0]?'Add a reference photo':!photos[1]?'Add a loose pieces photo':!pieces.length?'Adjust separation or select an area':boxing?'Drag around a piece':moving?'Tap or drag on the reference':v?'': 'Choose Match pieces or place manually');
+function refresh(){adjacency();document.body.classList.toggle("live",live);let p=pieces[current],v=p?.pose;match.disabled=!photos[0]||!pieces.length;count.textContent=pieces.filter(a=>a.pose).length+' / '+pieces.length+' placed';statusText(!photos[0]?'Add a reference photo':!photos[1]?'Add a loose pieces photo':!pieces.length?'Adjust separation or select an area':boxing?'Drag around a piece':moving?'Tap or drag on the reference':v?'': 'Choose Match pieces or place manually');
 strip.replaceChildren();pieces.forEach(({img,pose},i)=>{let b=document.createElement('button');b.className=i===current?'active':'';b.innerHTML='<span>Piece '+(i+1)+'<small>'+(pose?pose.n?pose.n+' points':'Manual':'Unplaced')+'</small></span>';let c=canvas(img.width,img.height);ctx(c).drawImage(img,0,0);b.prepend(c);b.onclick=()=>choose(i);strip.append(b)});
-adjust.hidden=live||!p||!photos[0];selected.textContent='Piece '+(current+1);move.className=moving?'active':'';move.textContent=moving?'Finish placing':'Place manually';box.className=boxing?'active':'';angle.disabled=size.disabled=!v;angle.value=v?v.a*180/pi:0;size.value=v?Math.log2(v.s):0;outputs();paint()}
+if(!live&&v&&!moving)statusText(p.near.length?"Likely adjacent to "+p.near.map(j=>"#"+(j+1)).join(", "):"No adjacent match found");adjust.hidden=live||!p||!photos[0];selected.textContent='Piece '+(current+1);move.className=moving?'active':'';move.textContent=moving?'Finish placing':'Place manually';box.className=boxing?'active':'';angle.disabled=size.disabled=!v;angle.value=v?v.a*180/pi:0;size.value=v?Math.log2(v.s):0;outputs();paint()}
 function choose(i){current=i;moving=boxing=false;let v=pieces[i].pose;if(v&&Z>1){cx=v.x;cy=v.y}refresh();strip.children[i]?.scrollIntoView({block:'nearest',inline:'nearest'})}
 function outputs(){degrees.value=angle.value+'°';scaleOut.value=(2**size.value).toFixed(2)+'×'}
 function adjustPiece(){let p=pieces[current];p.pose={...p.pose,n:0,a:angle.value*pi/180,s:2**size.value};overlay.checked=true;outputs();paint();strip.children[current].querySelector('small').textContent='Manual'}
@@ -258,7 +323,7 @@ video.srcObject=stream;await video.play();
 if(example){photos[1]=raw[1]=null;sample1.hidden=true}
 $('liveRange').value=threshold.value;cal=null;live=true;epoch++;pieces=[];moving=boxing=false;current=0;overlay.checked=true;
 $('feed').hidden=false;tray.hidden=true;$('liveTools').hidden=false;$('startAR').hidden=true;$('photoTools').hidden=true;$('trayTitle').textContent='Live camera';$('changeTray').disabled=true;$('editTray').disabled=true;
-$('notice').textContent='Hold steady over separated pieces. Numbers update after each scan. Use Calibrate for an angled mat.';
+$('notice').textContent='Hold steady. Matching group colors show likely neighbors. Cyan = solo · Gray = unsure.';
 stream.getVideoTracks()[0].onended=()=>{if(live)stopLive()};
 refresh();scan(++liveID)
 }catch(e){stopLive();$('notice').textContent='Camera unavailable. Check camera permissions and open in a browser over HTTPS or localhost if needed. Photo mode still works.'}
@@ -274,9 +339,9 @@ let [a,b,d,e]=cal.q,X=b.x-d.x,Y=b.y-d.y,U=e.x-d.x,V=e.y-d.y,A=a.x-b.x+d.x-e.x,B=
 return{x:a.x+f*(b.x-a.x)+g*(e.x-a.x),y:a.y+f*(b.y-a.y)+g*(e.y-a.y)}}
 function marks(){
 if(!live||!raw[1])return;
-liveCanvas.width=raw[1].width;liveCanvas.height=raw[1].height;
+adjacency();liveCanvas.width=raw[1].width;liveCanvas.height=raw[1].height;
 let g=ctx(liveCanvas),r=Math.max(liveCanvas.width,liveCanvas.height)*.031;
-pieces.forEach(({x,y,img,pose},i)=>{let p=project({x:x+img.width/2,y:y+img.height/2},photos[1]);if(pose)label(g,p.x,p.y,i,r);else{g.fillStyle='#263737ba';g.beginPath();g.arc(p.x,p.y,r,0,pi*2);g.fill();g.fillStyle='white';g.font='bold '+r+'px system-ui';g.textAlign='center';g.fillText('?',p.x,p.y+r*.34)}})}
+pieces.forEach(({x,y,img,pose},i)=>{outline(g,pieces[i],r*.18,true);let p=project({x:x+img.width/2,y:y+img.height/2},photos[1]);if(pose)label(g,p.x,p.y,i,r);else{g.fillStyle='#263737ba';g.beginPath();g.arc(p.x,p.y,r,0,pi*2);g.fill();g.fillStyle='white';g.font='bold '+r+'px system-ui';g.textAlign='center';g.fillText('?',p.x,p.y+r*.34)}})}
 async function scan(id){
 if(!live||id!==liveID)return;scanning=true;
 try{
@@ -286,7 +351,7 @@ segment();if(pieces.length>16){pieces=pieces.sort((a,b)=>b.img.width*b.img.heigh
 marks();statusText('Scanning…');await tick();if(!live||id!==liveID)return;
 cache??=sift(photos[0]);
 for(let p of pieces){await tick();if(!live||id!==liveID)return;p.auto=p.pose=locate(p,cache);marks();paint()}
-refresh();marks();statusText(pieces.length?'Numbered matches · ? uncertain':'No pieces detected. Adjust separation.')
+refresh();marks();statusText(pieces.length?'Cyan = solo · Gray = uncertain · Other colors = nearby groups':'No pieces detected. Adjust separation.')
 }catch(e){console.error(e);statusText('Hold steady and retry')}
 if(live&&id===liveID){scanning=false;timer=setTimeout(()=>scan(id),1450)}}
 function freeze(){if(!live)return;stopLive();$('notice').textContent='Camera stopped. Inspect the last frame or match again.';if(pieces.length)run()}
