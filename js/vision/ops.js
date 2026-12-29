@@ -1,0 +1,49 @@
+// The jobs a worker can run. The page runs the same table itself when workers are unavailable,
+// for example when index.html is opened straight from disk.
+(root => {
+  const V = root.Vision;
+  const DETAIL = 300; // longest side of a piece while matching
+
+  function createOps() {
+    let reference = null; // {features, thumb}
+    const search = (im, features, pairs, k, scale) => {
+      const p = V.pose(im, features, reference.features, pairs, reference.thumb, scale ? scale / k : 0);
+      return p && { ...p, s: p.s * k };
+    };
+    return {
+      ping: () => true,
+      tile: ({ im, tile }) => V.siftTile(im, tile),
+      thumbnail: ({ im }) => V.thumbnail(im),
+      reference(value) {
+        reference = value;
+        return true;
+      },
+      corners: ({ im, support }) => V.corners(im, support),
+      rectify: ({ im, quad, ratio }) => V.rectify(im, quad, ratio || V.aspect(im, quad)),
+      // Photo of loose pieces: level it, no questions asked.
+      prepare({ im, separation }) {
+        const view = V.straighten(im, separation);
+        const image =
+          view.how === 'none' && Math.max(im.width, im.height) <= 1900 ? im : V.rectify(im, view.quad, view.ratio);
+        return { ...view, image };
+      },
+      segment: ({ im, separation }) => V.segment(im, separation),
+      features({ im }) {
+        const small = V.reduce(im, DETAIL);
+        return { features: V.features(small.im), im: small.im, k: small.k };
+      },
+      nearest: ({ features }) => V.nearest(features, reference.features),
+      pose: ({ im, features, pairs, k, scale }) => search(im, features, pairs, k, scale)
+    };
+  }
+
+  // Typed array memory that can move to the other thread instead of being copied.
+  function buffers(value, found = new Set()) {
+    if (ArrayBuffer.isView(value)) found.add(value.buffer);
+    else if (value && typeof value === 'object') for (const v of Object.values(value)) buffers(v, found);
+    return [...found];
+  }
+
+  V.createOps = createOps;
+  V.buffers = buffers;
+})(globalThis);

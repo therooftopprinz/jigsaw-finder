@@ -3,360 +3,38 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Piecefinder">
-<script>
-(()=>{
-const hosted=location.protocol==='https:'||(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&location.protocol==='http:');
-const mode=matchMedia('(display-mode: standalone)');
-let promptEvent,installed=false;
-function update(){
-const btn=document.getElementById('installApp');
-if(!btn)return;
-btn.hidden=installed||mode.matches||!!navigator.standalone;
-if(promptEvent&&document.getElementById('installHelp').open)document.getElementById('installNow').hidden=false;
-}
-window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();promptEvent=e;update()});
-window.addEventListener('appinstalled',()=>{installed=true;promptEvent=null;document.getElementById('installHelp')?.close();update()});
-mode.addEventListener?.('change',update);
-function icon(n){
- const c=document.createElement('canvas');c.width=c.height=n;
- const g=c.getContext('2d');g.scale(n/40,n/40);g.fillStyle='#10695c';g.fillRect(0,0,40,40);
- g.fillStyle='#fff';g.fill(new Path2D('M8 14H16a5 5 0 1 1 8 0H31V21a5 5 0 1 0 0 8V32H8V25a5 5 0 1 0 0-8Z'));
- return {src:c.toDataURL(),sizes:n+'x'+n,type:'image/png',purpose:'any'};
-}
-function link(rel,href){let l=document.createElement('link');l.rel=rel;l.href=href;document.head.append(l)}
-const icons=[icon(192),icon(512)];
-link('icon',icons[0].src);link('apple-touch-icon',icon(180).src);
-if(hosted){
- const start=new URL(location.pathname,location.origin);
- const manifest={name:'Piecefinder',short_name:'Piecefinder',description:'Match jigsaw pieces to a reference photo with SIFT and live camera overlays.',id:start.href,start_url:start.href,scope:new URL('.',start).href,display:'standalone',background_color:'#f5f5ef',theme_color:'#10695c',icons};
- link('manifest','data:application/manifest+json;charset=utf-8,'+encodeURIComponent(JSON.stringify(manifest)));
-}
-window.addEventListener('DOMContentLoaded',()=>{
- const help=document.getElementById('installHelp'),now=document.getElementById('installNow');
- document.getElementById('localInstall').hidden=hosted;
- document.getElementById('browserInstall').hidden=!hosted;
- async function install(){
- if(help.open)help.close();
- if(promptEvent){
- const p=promptEvent;promptEvent=null;now.hidden=true;
- try{await p.prompt();const answer=await p.userChoice;if(answer.outcome==='accepted'){installed=true;update()}return}catch{}
- }
- help.showModal()
- }
- document.getElementById('installApp').onclick=now.onclick=install;
- update();
-});
-})();
-</script>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f5f5ef;color:#183e3b;font:14px system-ui,sans-serif}main,header{max-width:1280px;margin:auto;padding:0 4%}header,.row,h2,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{height:78px;border-bottom:1px solid #d8ded6}b.logo{font-size:23px;letter-spacing:-1px}i{flex:1}button,select{font:600 13px system-ui;color:inherit;background:white;border:1px solid #d2dcd6;padding:10px 15px;border-radius:10px;cursor:pointer}button:hover,button.active{background:#e0f1eb;border-color:#368b7c}button:disabled{opacity:.5;cursor:default}.primary{background:#10695c;color:white;border-color:transparent}.primary:hover{background:#074b43}h1{font-size:clamp(29px,4vw,42px);letter-spacing:-1.7px;margin:0 0 5px;font-weight:650}.intro{margin:32px 0 24px}small,p,footer{font-size:13px;color:#5c716e;margin:0;line-height:1.6}.grid{display:grid;grid-template-columns:1.55fr 1fr;gap:20px}article,dialog{min-width:0;background:white;border:1px solid #dfe4de;border-radius:18px;padding:16px;box-shadow:0 3px 6px #203b3010;color:inherit}h2{font-size:17px;letter-spacing:-.4px;margin:0 0 14px}h2 button,.mini{font-size:12px;padding:8px 11px}.stage{height:clamp(300px,32vw,465px);display:grid;place-items:center;background:radial-gradient(#b5c7c35e 1px,transparent 1px) 0 0/14px 14px,#edf1ed;border-radius:11px;overflow:hidden}canvas{display:block;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;touch-action:none;cursor:crosshair}.foot{margin-top:13px}.tag{font-size:11px;font-weight:700;border-radius:30px;padding:5px 10px;background:#fbe7ce;color:#8c501a;letter-spacing:.3px}#strip{display:flex;gap:9px;overflow:auto;padding:2px 0 7px}#strip button{display:flex;align-items:center;gap:10px;text-align:left;min-width:138px;flex:1;padding:8px}#strip canvas{width:48px;height:48px;cursor:pointer}#strip small{display:block;font-size:11px;white-space:nowrap}.results{margin-top:20px}footer{padding:20px 0}dialog{width:min(750px,96vw);max-height:95dvh}dialog::backdrop{background:#10252399}#editor{height:50dvh;background:#edf1ed;margin:12px 0}input{accent-color:#10695c;vertical-align:middle;max-width:130px}#adjust{margin-top:9px}label{font-size:13px}#info{max-width:500px;line-height:1.6}#info p{margin:12px 0;font-size:14px}#status{font-weight:550;color:#236658} [hidden]{display:none!important}@media(max-width:760px){.grid{grid-template-columns:1fr;gap:12px}header{height:64px}.intro{margin:20px 0 14px}.stage{height:65vw}article{padding:12px}.results{margin-top:12px}h2{font-size:16px;gap:6px}h2 button{padding:7px}.row{gap:8px}header button{padding:7px}b.logo{font-size:19px}.desktop{display:none}#match{flex:1}}
-#feed{position:relative;width:100%;height:100%;min-width:0;min-height:0}#feed>*{position:absolute;inset:0;object-fit:contain;width:100%;height:100%}#notice:not(:empty){margin:-8px 0 14px}body.live .grid{grid-template-columns:1fr 1fr}body.live .stage{height:40vh}body.live .intro{margin:8px 0}body.live .intro>div,body.live header,body.live .intro button,body.live .intro i,body.live .grid h2 button,body.live .grid .foot,body.live footer,body.live .results #strip{display:none}body.live .results{margin:6px 0;padding:6px}body.live h2{margin:0 0 4px}body.live article{padding:7px}body.live #notice{margin:5px 0}body.live .grid{gap:6px}body.live #liveTools{margin:5px 0}body.live #liveTools button{padding:7px}body.live #liveTools input{width:84px}@media(max-width:680px) and (orientation:portrait){body.live .grid{grid-template-columns:1fr}body.live .stage{height:31dvh}body.live .grid h2{font-size:13px}body.live #notice{font-size:11px}}@media(orientation:landscape){body.live .stage{height:62dvh}}
-#installHelp{max-width:430px;line-height:1.55}#installHelp p{font-size:14px;margin:14px 0}#installHelp a{display:inline-block;border-radius:8px;padding:10px 14px;text-decoration:none}#installApp{color:#10695c;background:#e1f0e8;border-color:#b8dace}@media(max-width:470px){header{gap:5px;padding:0 3%}header button{font-size:12px;padding:7px}header svg{width:28px}.logo{font-size:17px!important}}@media(max-width:355px){header{height:auto;padding-block:8px}}
-</style>
+<link rel=stylesheet href="css/app.css">
+<script src="js/install.js"></script>
+<script src="js/update.js"></script>
 <header><svg width="36" height="36" viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#10695c"/><path fill="#fff" d="M8 14H16a5 5 0 1 1 8 0H31V21a5 5 0 1 0 0 8V32H8V25a5 5 0 1 0 0-8Z"/></svg><b class=logo>Piecefinder</b><i></i><small class=desktop>● &nbsp; On-device processing</small><button id="installApp">Install app</button><button onclick="info.showModal()">How to use</button></header>
-<main><div class="intro row"><div><h1>Jigsaw matcher</h1><p>Find where loose pieces fit in your puzzle.</p></div><i></i><button id=startAR class=primary onclick="startAR()">◎ Live AR</button><button onclick="demo()">Try sample</button><button class=primary id=match onclick="run()">⌖ &nbsp; Match pieces</button></div>
-<div id=liveTools class=row hidden><button onclick="freeze()" class=primary>Freeze &amp; stop</button><button onclick="calibrate()">Calibrate</button><label>Separation <input type=range min=8 max=140 value=29 onchange="threshold.value=this.value" id=liveRange></label></div><p id=notice role=status></p><div class=grid>
+<main><div class="intro row"><div><h1>Jigsaw matcher</h1><p>Find where loose pieces fit in your puzzle.</p></div><i></i><button onclick="demo()">Try sample</button><button class=primary id=match onclick="run()">⌖ &nbsp; Match pieces</button></div>
+<p id=notice role=status></p><div class=grid>
 <article><h2>Reference <span class=tag id=sample0>Sample</span><i></i><button onclick="edit(0)">Transform</button><button onclick="pick(0)">↑ Photo</button></h2>
 <div class=stage><canvas id=board></canvas></div><div class="row foot"><label><input type=checkbox checked id=overlay onchange="paint()"> Show placements</label><i></i><button class=mini onclick="zoom(-1)">−</button><small id=percent>100%</small><button class=mini onclick="zoom(1)">+</button><button class=mini onclick="zoom(0)">Fit</button></div></article>
-<article><h2><span id=trayTitle>Loose pieces</span> <span class=tag id=sample1>Sample</span><i></i><button id=editTray onclick="edit(1)">Transform</button><button id=changeTray onclick="pick(1)">↑ Photo</button></h2>
-<div class=stage><div id=feed hidden><video id=camera playsinline muted></video><canvas id=liveMarks></canvas></div><canvas id=tray></canvas></div><div class="row foot" id=photoTools><label>Separation <input type=range min=8 max=140 value=47 id=threshold onchange="segment()"></label><i></i><button class=mini id=box onclick="manualBox()">+ Select area</button></div></article></div>
+<article><h2>Loose pieces <span class=tag id=sample1>Sample</span><i></i><button onclick="edit(1)">Transform</button><button onclick="pick(1)">↑ Photo</button><button class=primary onclick="takePhoto()">◉ Take photo</button></h2>
+<div class=stage><canvas id=tray></canvas></div><div class="row foot"><label>Separation <input type=range min=8 max=140 value=29 id=threshold onchange="segment()"></label><i></i><button class=mini id=box onclick="manualBox()">+ Select area</button></div></article></div>
 <article class=results><h2>Pieces <span id=count class=tag></span><i></i><small id=status role=status></small><button onclick="saveMap()" class=mini>↓ Save map</button></h2><div id=strip></div>
 <div class=row id=adjust hidden><strong id=selected></strong><button id=move onclick="toggleMove()">Place manually</button><label>Rotate <input id=angle type=range min=-180 max=180 step=.5 oninput="adjustPiece()"> <output id=degrees></output></label><label>Scale <input id=size type=range min=-5 max=4 step=.01 oninput="adjustPiece()"> <output id=scaleOut></output></label><button onclick="restore()">Undo edits</button><button onclick="removePiece()">Remove</button></div></article>
-<footer>For best results, space pieces apart on a plain, contrasting surface.<i></i>SIFT · Local only</footer></main>
+<footer>For best results, space pieces apart on a plain, contrasting surface.<i></i><span id=engine></span> · Local only</footer></main>
 <input hidden type=file accept="image/*" id=file>
+<input hidden type=file accept="image/*" capture=environment id=camera>
 <dialog id=dialog><h2 id=heading></h2><p>Drag the corners onto the rectangle around your subject. Corner 1 becomes the top left. For loose pieces, use the edges of a rectangular mat.</p><div id=editor><canvas id=warp></canvas></div><div class=row><button onclick="autoCorners()">Auto corners</button><button onclick="full()">Full frame</button><button onclick="turn()">↻ 90°</button><label>Width / height <input id=ratio type=number min=.1 max=10 step=any placeholder="Auto" style="width:74px"></label></div><p id=hint style="margin:10px 0"></p><div class=row><button onclick="dialog.close()">Cancel</button><i></i><button class=primary onclick="apply()">Apply transform</button></div></dialog>
 <dialog id="installHelp"><h2>Install Piecefinder<i></i><button onclick="this.closest('dialog').close()">Close</button></h2>
-<div id="localInstall"><p>For installation, open the hosted version of Piecefinder over HTTPS in your browser. The downloaded file can run directly without installation.</p></div>
+<div id="localInstall"><p>For installation, open the hosted version of Piecefinder over HTTPS in your browser. A downloaded copy of the whole folder also runs directly, using a single CPU thread.</p></div>
 <div id="browserInstall"><p><b>Android Chrome</b><br>Open ⋮ → Install and create shortcut → Install. Some versions call this Add to Home screen.</p><p><b>iPhone or iPad</b><br>In Safari, tap Share → Add to Home Screen. Enable Open as Web App if shown, then tap Add.</p><p><b>Desktop</b><br>Use the install icon in the address bar or the browser’s app menu. If you’re in a preview, open this page directly in Chrome or Edge.</p><button id="installNow" hidden class="primary">Install now</button></div>
-<p>Photos are processed on this device. Opening the installed app may require an internet connection.</p></dialog>
-<dialog id=info><h2>Matching camera photos<i></i><button onclick="info.close()">Close</button></h2><p>For live AR, load and straighten the reference first. Tap Live AR and aim the rear camera at up to 16 pieces. Hold still until the numbers appear. Calibrate against a rectangular mat and keep the camera fixed afterward. Markers refresh periodically and can lag movement. Freeze stops the camera.</p><p>Matching outline colors mark connected groups of likely neighbors. Cyan marks isolated matches and gray marks unplaced camera pieces. The estimate uses projected piece edges. Freeze and select a piece to see its direct neighbors.</p><p>1. Use Photo on each panel. Photograph the finished picture or box art and a separate batch of face-up pieces. Avoid glare and shadows.</p><p>2. Check the detected corners. Drag them to crop and straighten the picture or mat. Enter the actual width divided by height for precise proportions. Use Full frame for straight overhead photos.</p><p>3. Adjust Separation to remove the background. If a piece is missed, use Select area and drag a tight rectangle around it. Remove unwanted detections using the piece cards.</p><p>4. Match pieces compares SIFT features and checks their geometry. The number of agreeing points is evidence, not a probability. Inspect repetitive patterns and low-detail pieces carefully.</p><p>5. Choose a piece, tap Place manually and drag on the reference. Rotate and scale as needed. Turn placement mode off to pan when zoomed. Matching again replaces manual edits. Save map exports the current placements at full working size.</p></dialog>
-<script>
-const $=id=>document.getElementById(id),ctx=c=>c.getContext('2d',{willReadFrequently:true}),canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h}),pi=Math.PI,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),data=c=>ctx(c).getImageData(0,0,c.width,c.height),statusText=t=>$('status').textContent=t;
-let photos=[],raw=[],corners=[],pieces=[],current=0,epoch=0,moving=false,boxing=false,Z=1,cx,cy,cache,side,quad,src,drag,rect,example=true;
-function pick(i){$("notice").textContent="";file.value='';file.onchange=async()=>{if(!file.files.length)return;try{let im=await createImageBitmap(file.files[0]),s=Math.min(1,2400/Math.max(im.width,im.height)),c=canvas(im.width*s,im.height*s);ctx(c).drawImage(im,0,0,c.width,c.height);im.close();edit(i,c)}catch{statusText('Could not read photo. Try JPEG or PNG.')}};file.click()}
-const frame=c=>[{x:0,y:0},{x:c.width,y:0},{x:c.width,y:c.height},{x:0,y:c.height}];
-function edit(i,c){if(!c&&!raw[i])return pick(i);src=c||raw[i];side=i;heading.textContent=i?'Straighten loose pieces':'Straighten reference';ratio.value='';hint.textContent='';dialog.showModal();if(c)autoCorners();else{quad=structuredClone(corners[i]);showQuad()}}
-function full(){quad=frame(src);hint.textContent='Full camera frame';showQuad()}
-function turn(){quad=orderedCorners(quad)||quad;quad.unshift(quad.pop());if(+ratio.value)ratio.value=1/ratio.value;showQuad()}
-function showQuad(){let w=src.width,h=src.height,m=Math.ceil(Math.max(w,h)*.055);warp.width=w+2*m;warp.height=h+2*m;warp.pad=m;let g=ctx(warp);g.translate(m,m);g.drawImage(src,0,0);g.beginPath();quad.forEach(p=>g.lineTo(p.x,p.y));g.closePath();g.strokeStyle='#03efc0';g.lineWidth=m*.1;g.stroke();g.rect(0,0,w,h);g.fillStyle='#12283588';g.fill('evenodd');quad.forEach((p,i)=>{g.beginPath();g.arc(p.x,p.y,m*.43,0,2*pi);g.fillStyle='white';g.fill();g.stroke();g.fillStyle='#103832';g.font='bold '+m*.5+'px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(i+1,p.x,p.y)})}
-function point(c,e){let r=c.getBoundingClientRect(),s=Math.min(r.width/c.width,r.height/c.height);return{x:(e.clientX-r.left-r.width/2)/s+c.width/2-(c.pad||0),y:(e.clientY-r.top-r.height/2)/s+c.height/2-(c.pad||0)}}
-warp.onpointerdown=e=>{warp.setPointerCapture(e.pointerId);let p=point(warp,e);drag=quad.slice().sort((a,b)=>dist(a,p)-dist(b,p))[0]};
-warp.onpointermove=e=>{if(!drag)return;let p=point(warp,e);drag.x=clamp(p.x,0,src.width);drag.y=clamp(p.y,0,src.height);showQuad()};warp.onlostpointercapture=()=>drag=null;
-function autoCorners(){
-let s=Math.min(1,600/Math.max(src.width,src.height)),c=canvas(src.width*s,src.height*s),w=c.width,h=c.height;ctx(c).drawImage(src,0,0,w,h);let d=data(c).data;
-let edges=[[],[],[],[]];
-for(let k=0;k<4;k++){let hor=k%2,L=hor?h:w,D=hor?w:h;
-for(let a=Math.floor(.18*L);a<.82*L;a++){let best=32,b;
-for(let j=3;j<D*.38;j++){let v=k<2?j:D-1-j,t=4*(hor?a*w+v:v*w+a),f=hor?8:8*w,r=0;for(let l=0;l<3;l++)r+=Math.abs(d[t+l-f]-d[t+l+f]);r/=1+5*j/D;if(r>best){best=r;b=v}}
-if(b!=null)edges[k].push([a,b])}
-let P=edges[k],n=0,line;
-for(let t=0;t<160&&P.length;t++){let [x,y]=P[Math.floor(Math.random()*P.length)],[u,v]=P[Math.floor(Math.random()*P.length)],m=(v-y)/(u-x),b=y-m*x;if(!(Math.abs(m)<.8))continue;let z=P.filter(([a,j])=>Math.abs(j-a*m-b)<3).length;if(z>n){n=z;line={m,b}}}
-if(n<L*.18){full();hint.textContent='No clear rectangle found. Set corners manually.';return}edges[k]=line}
-quad=edges.map((l,k)=>{let r=edges[(k+3)%4],a=k%2?r:l,b=k%2?l:r,x=(b.m*a.b+b.b)/(1-b.m*a.m);return{x:clamp(x/s,0,src.width),y:clamp((a.m*x+a.b)/s,0,src.height)}});
-let sorted=orderedCorners(quad);
-if(!sorted){full();hint.textContent='Set the four corners manually.';return}
-quad=sorted;hint.textContent='Check the automatic corners before applying.';showQuad()}
-// Screen coordinates increase downwards. Preserve the first handle for 90° rotations.
-function orderedCorners(points){
- const x=points.reduce((a,p)=>a+p.x,0)/4,y=points.reduce((a,p)=>a+p.y,0)/4;
- const angle=p=>Math.atan2(p.y-y,p.x-x);
- const sorted=points.slice().sort((a,b)=>angle(a)-angle(b));
- const start=sorted.indexOf(points[0]);
- const result=sorted.slice(start).concat(sorted.slice(0,start));
- return result.every((p,i)=>{
-   const q=result[(i+1)%4],r=result[(i+2)%4];
-   return (q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)>=100;
- })?result:null;
-}
-function apply(){
-const sorted=orderedCorners(quad);
-if(!sorted){hint.textContent='Move the handles apart to form four distinct corners.';return}
-quad=sorted;showQuad();
-if(!ratio.checkValidity()){hint.textContent='Leave Width / height blank for Auto or enter a number from 0.1 to 10.';return}
-if(calibrating){cal={q:structuredClone(quad),r:+ratio.value,w:src.width,h:src.height};dialog.close();return}
-let o=rectify(src,quad,+ratio.value);if(!o)return;
-dialog.close();
-if(example&&src!==raw[side]){example=false;photos=[];raw=[];corners=[];pieces=[];cache=null;for(let i=0;i<2;i++)$('sample'+i).hidden=true}
-photos[side]=o;raw[side]=src;corners[side]=quad;if(!side)cache=null;zoom(0);segment()}
-function rectify(src,quad,aspect){let [a,b,c,d]=quad;
-let W=(dist(a,b)+dist(c,d))/2,H=(dist(a,d)+dist(b,c))/2,R=aspect||W/H,L=Math.min(1900,Math.max(W,H)),o=canvas(Math.round(L*Math.min(1,R)),Math.round(L*Math.min(1,1/R))),w=o.width,h=o.height;
-if(Math.min(w,h)<20){hint.textContent='Selection too small';return}
-let X=b.x-c.x,Y=b.y-c.y,U=d.x-c.x,V=d.y-c.y,A=a.x-b.x+c.x-d.x,B=a.y-b.y+c.y-d.y,G=(A*V-B*U)/(X*V-Y*U),J=(X*B-Y*A)/(X*V-Y*U),im=data(src).data,out=ctx(o).createImageData(w,h);
-for(let y=0,t=0;y<h;y++)for(let x=0;x<w;x++){let u=(x+.5)/w,v=(y+.5)/h,z=1+G*u+J*v,f=u*(1+G)/z,g=v*(1+J)/z,px=clamp(a.x+f*(b.x-a.x)+g*(d.x-a.x)-.5,0,src.width-1.001),py=clamp(a.y+f*(b.y-a.y)+g*(d.y-a.y)-.5,0,src.height-1.001),j=4*(Math.floor(py)*src.width+Math.floor(px)),q=j+4*src.width;px%=1;py%=1;for(let k=0;k<3;k++,j++,q++)out.data[t++]=(im[j]*(1-px)+im[j+4]*px)*(1-py)+(im[q]*(1-px)+im[q+4]*px)*py;out.data[t++]=255}
-ctx(o).putImageData(out,0,0);return o}
-// Gaussian scale space, DoG extrema and rotation-aligned 4 x 4 x 8 SIFT histograms
-function sift(im){
-let w=im.width,h=im.height,D=data(im).data,F=Float32Array,base=new F(w*h),keys=[],K=2**(1/3);
-for(let i=0;i<base.length;i++)base[i]=.299*D[i*4]+.587*D[i*4+1]+.114*D[i*4+2];
-function blur(a,s){let r=Math.ceil(3*s),m=Array.from({length:r+1},(_,i)=>Math.exp(-i*i/(2*s*s))),sum=2*m.reduce((a,b)=>a+b)-1;m=m.map(x=>x/sum);let b=new F(a.length),c=new F(a.length);
-for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){let t=a[i]*m[0];for(let j=1;j<=r;j++)t+=m[j]*(a[i-Math.min(x,j)]+a[i+Math.min(w-1-x,j)]);b[i]=t}
-for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){let t=b[i]*m[0];for(let j=1;j<=r;j++)t+=m[j]*(b[i-w*Math.min(y,j)]+b[i+w*Math.min(h-1-y,j)]);c[i]=t}return c}
-base=blur(base,1.52);
-for(let factor=1;Math.min(w,h)>=30&&factor<=16;factor*=2){
-let g=[base],dog=[];
-for(let i=1;i<=5;i++){let a=blur(g[i-1],1.6*K**(i-1)*Math.sqrt(K*K-1)),b=new F(w*h);for(let j=0;j<b.length;j++)b[j]=a[j]-g[i-1][j];dog.push(b);g.push(a)}
-let candidates=[];
-for(let l=1;l<=3;l++){let d=dog[l],s=1.6*K**l;
-for(let y=6;y<h-6;y++)next:for(let x=6;x<w-6;x++){
-let p=y*w+x,v=d[p];if(Math.abs(v)<2.1)continue;
-for(let k=l-1;k<=l+1;k++)for(let j=p-w;j<=p+w;j+=w)for(let t=j-1;t<=j+1;t++)if((k!==l||t!==p)&&(v>0?dog[k][t]>=v:dog[k][t]<=v))continue next;
-let xx=d[p+1]+d[p-1]-2*v,yy=d[p+w]+d[p-w]-2*v,xy=(d[p+w+1]+d[p-w-1]-d[p-w+1]-d[p+w-1])/4;
-if((xx+yy)**2>=12.1*(xx*yy-xy*xy))continue;
-candidates.push({x,y,s,l,v:Math.abs(v)})}}
-for(let {x,y,s,l} of candidates.sort((a,b)=>b.v-a.v).slice(0,Math.ceil(3200/factor))){
-let a=g[l],hist=new F(36),r=Math.round(4.5*s);
-for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++){if(i*i+j*j>r*r||x+i<1||y+j<1||x+i>=w-1||y+j>=h-1)continue;let p=(y+j)*w+x+i,u=a[p+1]-a[p-1],v=a[p+w]-a[p-w];hist[(Math.round(Math.atan2(v,u)*18/pi)+36)%36]+=Math.sqrt(u*u+v*v)*Math.exp(-(i*i+j*j)/(4.5*s*s))}
-for(let t=0;t<3;t++)hist=hist.map((z,i)=>(hist[(i+35)%36]+2*z+hist[(i+1)%36])/4);
-let m=hist.indexOf(Math.max(...hist)),b=hist[(m+35)%36],c=hist[(m+1)%36],theta=(m+.5*(b-c)/(b+c-2*hist[m]||1))*pi/18,co=Math.cos(theta)/(3*s),si=Math.sin(theta)/(3*s),desc=new F(128);r=Math.ceil(10.61*s);
-for(let j=Math.max(1-y,-r);j<=Math.min(h-y-2,r);j++)for(let i=Math.max(1-x,-r);i<=Math.min(w-x-2,r);i++){
-let X=i*co+j*si,Y=j*co-i*si;if(Math.abs(X)>=2.5||Math.abs(Y)>=2.5)continue;
-let p=(y+j)*w+x+i,u=a[p+1]-a[p-1],v=a[p+w]-a[p-w],o=(Math.atan2(v,u)-theta)*4/pi+16,mag=Math.sqrt(u*u+v*v)*Math.exp(-(X*X+Y*Y)/8),O=Math.floor(o);X+=1.5;Y+=1.5;
-for(let y0=Math.floor(Y);y0<=Y+1;y0++)for(let x0=Math.floor(X);x0<=X+1;x0++){if(x0<0||y0<0||x0>3||y0>3)continue;let k=(4*y0+x0)*8,q=mag*(1-Math.abs(X-x0))*(1-Math.abs(Y-y0));desc[k+O%8]+=q*(1-o+O);desc[k+(O+1)%8]+=q*(o-O)}}
-let cap=.2*Math.hypot(...desc);if(!cap)continue;desc=desc.map(v=>Math.min(cap,v));let norm=Math.hypot(...desc);keys.push({x:x*factor,y:y*factor,s:s*factor,theta,d:desc.map(v=>v/norm)})}
-let W=w>>1,H=h>>1;base=new F(W*H);for(let j=0;j<H;j++)for(let i=0;i<W;i++)base[j*W+i]=g[3][j*2*w+i*2];w=W;h=H}
-return keys}
-function locate(P,ref){
-let pairs=[],C=P.img,W=C.width,H=C.height;
-for(let p of sift(C).slice(0,450)){let first=2,second=2,best;
-for(let q of ref){let sum=0;for(let i=0;i<128;i++){let d=p.d[i]-q.d[i];sum+=d*d;if(sum>=second)break}if(sum<first){second=first;first=sum;best=q}else if(sum<second)second=sum}
-if(best&&first<.7056*second&&first<.68)pairs.push({p,q:best,err:first})}
-pairs.sort((a,b)=>a.err-b.err);let used=new Set();pairs=pairs.filter(a=>!used.has(a.q)&&used.add(a.q)).slice(0,100);
-let winner=[],pose;
-for(let i=0;i<pairs.length;i++)for(let j=0;j<i;j++){
-let {p,q}=pairs[i],{p:r,q:t}=pairs[j],u=p.x-r.x,v=p.y-r.y,x=q.x-t.x,y=q.y-t.y,n=u*u+v*v;if(n<64)continue;
-let a=(u*x+v*y)/n,b=(u*y-v*x)/n,s=Math.hypot(a,b),angle=Math.atan2(b,a),X=q.x+a*(W/2-p.x)-b*(H/2-p.y),Y=q.y+b*(W/2-p.x)+a*(H/2-p.y);
-if(s<.032||s>16||X<0||Y<0||X>photos[0].width||Y>photos[0].height)continue;
-let votes=pairs.filter(({p,q})=>Math.cos(q.theta-p.theta-angle)>.78&&Math.abs(Math.log(q.s/p.s/s))<.52&&Math.hypot(X+a*(p.x-W/2)-b*(p.y-H/2)-q.x,Y+b*(p.x-W/2)+a*(p.y-H/2)-q.y)<Math.max(4,Math.min(12,s*Math.max(W,H)*.025)));
-if(votes.length>winner.length){winner=votes;pose={x:X,y:Y,s,a:angle,n:votes.length}}}
-return winner.length>=3?pose:null}
-const tick=()=>new Promise(r=>setTimeout(r,22));
-async function run(){if(live||!photos[0]||!pieces.length)return;let id=++epoch;match.disabled=true;moving=false;boxing=false;statusText('Finding reference features…');await tick();if(id!==epoch)return;
-try{cache??=sift(photos[0]);for(let [i,p] of pieces.entries()){statusText('Matching '+(i+1)+' of '+pieces.length+'…');await tick();if(id!==epoch)return;p.auto=locate(p,cache);p.pose=p.auto;paint()}refresh()}catch(e){console.error(e);statusText('Could not process image. Try a smaller crop.')}finally{if(id===epoch)match.disabled=false}}
-function segment(){
-epoch++;pieces=[];current=0;moving=boxing=false;let c=photos[1];if(!c)return refresh();
-let {width:w,height:h}=c,im=data(c).data,N=w*h,M=new Uint8Array(N),Q=new Int32Array(N),end=0,head=0,lim=threshold.value**2;
-function push(i){if(!M[i]){M[i]=1;Q[end++]=i}}
-let border=[];for(let x=0;x<w;x++)border.push(x,N-1-x);for(let y=0;y<h;y++)border.push(y*w,y*w+w-1);
-let bg=[0,1,2].map(k=>border.map(i=>im[i*4+k]).sort((a,b)=>a-b)[border.length>>1]);
-for(let i=0;i<N;i++){let j=i*4;if((im[j]-bg[0])**2+(im[j+1]-bg[1])**2+(im[j+2]-bg[2])**2>lim)M[i]=2}
-border.forEach(push);
-function flood(obj){while(head<end){let i=Q[head++],x=i%w,y=i/w|0;if(obj){obj.x=Math.min(obj.x,x);obj.y=Math.min(obj.y,y);obj.r=Math.max(obj.r,x);obj.b=Math.max(obj.b,y)}
-if(x)push(i-1);if(x<w-1)push(i+1);if(y)push(i-w);if(y<h-1)push(i+w)}}
-flood();for(let i=0;i<N;i++)M[i]=M[i]===1?1:0;
-for(let i=0;i<N;i++)if(!M[i]){end=head=0;push(i);let o={x:w,y:h,r:0,b:0};flood(o);if(end<Math.max(220,N*.00045)||o.r-o.x<16||o.b-o.y<16)continue;
-let C=canvas(o.r-o.x+1,o.b-o.y+1),g=ctx(C),d=g.createImageData(C.width,C.height);
-for(let k=0;k<end;k++){let j=Q[k],t=4*((Math.floor(j/w)-o.y)*C.width+j%w-o.x);for(let l=0;l<4;l++)d.data[t+l]=im[j*4+l]}
-g.putImageData(d,0,0);pieces.push({...o,img:C});if(pieces.length===120)break}
-refresh()}
-function label(g,x,y,n,r){g.save();g.translate(x,y);g.fillStyle=n===current?'#e75427':'#105e55';g.strokeStyle='white';g.lineWidth=r*.12;g.beginPath();g.arc(0,0,r,0,pi*2);g.fill();g.stroke();g.fillStyle='white';g.font='bold '+r+'px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillText(n+1,0,0);g.restore()}
-// Trace mask boundaries in piece coordinates. Cache edges between camera repaints.
-function silhouette(piece){
- if(piece.edges)return piece.edges;
- const {img}=piece,w=img.width,h=img.height,d=data(img).data,edges=[];
- const solid=(x,y)=>x>=0&&x<w&&y>=0&&y<h&&d[4*(y*w+x)+3]>127;
- let area=0;
- for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(solid(x,y)){
-   area++;
-   if(!solid(x,y-1))edges.push([x,y,x+1,y]);
-   if(!solid(x+1,y))edges.push([x+1,y,x+1,y+1]);
-   if(!solid(x,y+1))edges.push([x+1,y+1,x,y+1]);
-   if(!solid(x-1,y))edges.push([x,y+1,x,y]);
- }
- piece.span=Math.sqrt(area);
- return piece.edges=edges;
-}
-function adjacency(){
- const signature=pieces.map(p=>p.pose);
- if(adjacency.last?.length===pieces.length&&signature.every((p,i)=>p===adjacency.last[i]&&pieces[i]===adjacency.items[i]))return;
- adjacency.last=signature;adjacency.items=pieces.slice();
- const shapes=pieces.map((p,i)=>{
-   p.tint=p.pose?'#00dcff':'#c9d1dc';p.near=[];
-   if(!p.pose)return null;
-   const edges=silhouette(p),{x,y,a,s}=p.pose,co=Math.cos(a)*s,si=Math.sin(a)*s;
-   const at=(u,v)=>({x:x+co*(u-p.img.width/2)-si*(v-p.img.height/2),y:y+si*(u-p.img.width/2)+co*(v-p.img.height/2)});
-   let pts=[];
-   for(let k=0,n=Math.min(197,edges.length);k<n;k++){const e=edges[Math.floor(k*edges.length/n)];pts.push(at(e[0],e[1]))}
-   return {i,pts,center:at(p.img.width/2,p.img.height/2),side:p.span*s};
- });
- for(let a of shapes)if(a)for(let b of shapes)if(b&&a.i<b.i){
-   const side=(a.side+b.side)/2,d=dist(a.center,b.center);
-   if(!side||d<side*.66||d>side*1.34||Math.min(a.side,b.side)<side*.68)continue;
-   // Require an extended shared boundary, not just a corner contact.
-   const limit=(side*.085)**2;
-   function close(u,v){
-     let n=0;
-     for(const p of u.pts)if(v.pts.some(q=>(p.x-q.x)**2+(p.y-q.y)**2<limit))n++;
-     return n>=u.pts.length*.105;
-   }
-   if(close(a,b)&&close(b,a)){pieces[a.i].near.push(b.i);pieces[b.i].near.push(a.i)}
- }
- const palette=['#76ff43','#ff58d0','#ffda31','#b898ff','#ff8138','#37ffba','#ff5479','#a9baff'];
- let seen=new Set(),k=0;
- pieces.forEach((p,i)=>{
-   if(seen.has(i)||!p.near.length)return;
-   const todo=[i],color=palette[k++%palette.length];
-   while(todo.length){let j=todo.pop();if(seen.has(j))continue;seen.add(j);pieces[j].tint=color;todo.push(...pieces[j].near)}
- });
-}
-function outline(g,p,width,projected=false){
- const edges=silhouette(p);
- g.save();g.beginPath();g.lineCap='round';
- if(projected&&cal){
-   for(const [x,y,u,v] of edges){
-     const a=project({x:x+p.x,y:y+p.y},photos[1]),b=project({x:u+p.x,y:v+p.y},photos[1]);
-     g.moveTo(a.x,a.y);g.lineTo(b.x,b.y)
-   }
- }else{
-   g.translate(p.x,p.y);
-   for(const [x,y,u,v] of edges){g.moveTo(x,y);g.lineTo(u,v)}
- }
- g.strokeStyle='#102126cf';g.lineWidth=width*1.65;g.stroke();
- g.strokeStyle=p.tint;g.lineWidth=width;g.stroke();g.restore()
-}
-
-function drawBoard(c,z,X,Y,show){adjacency();let ref=photos[0];c.width=ref?.width||600;c.height=ref?.height||400;let g=ctx(c);if(!ref)return;g.scale(z,z);g.translate(c.width/(2*z)-X,c.height/(2*z)-Y);g.drawImage(ref,0,0);if(!show)return;
-let r=Math.max(c.width,c.height)*.021/z;
-pieces.forEach(({img,pose:p},i)=>{if(!p)return;g.save();g.translate(p.x,p.y);g.rotate(p.a);g.scale(p.s,p.s);let x=-img.width/2,y=-img.height/2;g.shadowColor='#10272199';g.shadowBlur=6;g.drawImage(img,x,y);g.shadowBlur=0;g.translate(x,y);outline(g,{...pieces[i],x:0,y:0},r*.18/p.s);g.restore();label(g,p.x,p.y,i,r)})}
-function paint(){drawBoard(board,Z,cx,cy,overlay.checked);let c=photos[1];tray.width=c?.width||400;tray.height=c?.height||400;if(!c)return;let g=ctx(tray);g.drawImage(c,0,0);let r=Math.max(c.width,c.height)*.031;
-pieces.forEach(({x,y,img},i)=>{if(pieces[i].pose)outline(g,pieces[i],r*.17);if(i===current){g.strokeStyle='#ec612d';g.lineWidth=r*.11;g.strokeRect(x-4,y-4,img.width+8,img.height+8)}label(g,clamp(x,r,c.width-r),clamp(y,r,c.height-r),i,r)});
-if(rect){g.strokeStyle='#ed6030';g.lineWidth=3;g.strokeRect(...rect)}}
-function zoom(dir){Z=dir?clamp(Z*2**dir,1,16):1;let c=photos[0];if(c&&(Z===1||!cx)){cx=c.width/2;cy=c.height/2}percent.textContent=Z*100+'%';paint()}
-function saveMap(){let c=canvas(1,1),im=photos[0];if(!im)return;drawBoard(c,1,im.width/2,im.height/2,true);let a=document.createElement('a');a.download='piece-map.png';a.href=c.toDataURL();a.click()}
-function refresh(){adjacency();document.body.classList.toggle("live",live);let p=pieces[current],v=p?.pose;match.disabled=!photos[0]||!pieces.length;count.textContent=pieces.filter(a=>a.pose).length+' / '+pieces.length+' placed';statusText(!photos[0]?'Add a reference photo':!photos[1]?'Add a loose pieces photo':!pieces.length?'Adjust separation or select an area':boxing?'Drag around a piece':moving?'Tap or drag on the reference':v?'': 'Choose Match pieces or place manually');
-strip.replaceChildren();pieces.forEach(({img,pose},i)=>{let b=document.createElement('button');b.className=i===current?'active':'';b.innerHTML='<span>Piece '+(i+1)+'<small>'+(pose?pose.n?pose.n+' points':'Manual':'Unplaced')+'</small></span>';let c=canvas(img.width,img.height);ctx(c).drawImage(img,0,0);b.prepend(c);b.onclick=()=>choose(i);strip.append(b)});
-if(!live&&v&&!moving)statusText(p.near.length?"Likely adjacent to "+p.near.map(j=>"#"+(j+1)).join(", "):"No adjacent match found");adjust.hidden=live||!p||!photos[0];selected.textContent='Piece '+(current+1);move.className=moving?'active':'';move.textContent=moving?'Finish placing':'Place manually';box.className=boxing?'active':'';angle.disabled=size.disabled=!v;angle.value=v?v.a*180/pi:0;size.value=v?Math.log2(v.s):0;outputs();paint()}
-function choose(i){current=i;moving=boxing=false;let v=pieces[i].pose;if(v&&Z>1){cx=v.x;cy=v.y}refresh();strip.children[i]?.scrollIntoView({block:'nearest',inline:'nearest'})}
-function outputs(){degrees.value=angle.value+'°';scaleOut.value=(2**size.value).toFixed(2)+'×'}
-function adjustPiece(){let p=pieces[current];p.pose={...p.pose,n:0,a:angle.value*pi/180,s:2**size.value};overlay.checked=true;outputs();paint();strip.children[current].querySelector('small').textContent='Manual'}
-function toggleMove(){moving=!moving;boxing=false;overlay.checked=true;refresh()}
-function manualBox(){if(!photos[1])return pick(1);boxing=!boxing;moving=false;refresh()}
-function restore(){let p=pieces[current];p.pose=p.auto;moving=false;refresh()}
-function removePiece(){epoch++;pieces.splice(current,1);current=0;moving=false;refresh()}
-tray.onpointerdown=e=>{let p=point(tray,e);if(boxing){tray.setPointerCapture(e.pointerId);rect=[p.x,p.y,0,0];return}let i=pieces.findIndex(({x,y,img})=>p.x>=x-8&&p.y>=y-8&&p.x<=x+img.width&&p.y<=y+img.height);if(i>=0)choose(i)};
-tray.onpointermove=e=>{if(!rect)return;let p=point(tray,e);rect[2]=p.x-rect[0];rect[3]=p.y-rect[1];paint()};
-tray.onpointerup=()=>{if(!rect)return;let [x,y,w,h]=rect;rect=null;x=clamp(Math.min(x,x+w),0,tray.width);y=clamp(Math.min(y,y+h),0,tray.height);w=Math.min(Math.abs(w),tray.width-x);h=Math.min(Math.abs(h),tray.height-y);if(w>15&&h>15){let c=canvas(w,h);ctx(c).drawImage(photos[1],-x,-y);pieces.push({x,y,img:c});epoch++;choose(pieces.length-1)}else paint()};
-let pan;
-function boardEvent(e){let p=point(board,e),x=cx+(p.x-board.width/2)/Z,y=cy+(p.y-board.height/2)/Z;
-if(moving&&pieces[current]){let t=pieces[current];t.pose={s:Math.min(1,board.width*.2/t.img.width),a:0,...t.pose,x:clamp(x,0,board.width),y:clamp(y,0,board.height),n:0};paint()}
-else if(e.type==='pointerdown'){let i=pieces.findIndex(t=>t.pose&&dist({x,y},t.pose)<Math.max(board.width*.024/Z,t.img.width*t.pose.s*.4));if(i>=0)choose(i);pan={...p,cx,cy}}
-else if(pan&&Z>1){cx=clamp(pan.cx+(pan.x-p.x)/Z,0,board.width);cy=clamp(pan.cy+(pan.y-p.y)/Z,0,board.height);paint()}}
-board.onpointerdown=e=>{board.setPointerCapture(e.pointerId);boardEvent(e)};board.onpointermove=e=>{if(board.hasPointerCapture(e.pointerId))boardEvent(e)};board.onlostpointercapture=()=>{pan=null;if(moving)refresh()};
-// Original sample artwork and puzzle cutouts
-function demo(){$("notice").textContent="";
-let c=canvas(1200,800),g=ctx(c),seed=23,rand=()=>((seed=seed*16807%2147483647)/2147483647);
-function poly(col,...p){g.fillStyle=col;g.beginPath();for(let i=0;i<p.length;i+=2)g.lineTo(p[i],p[i+1]);g.closePath();g.fill()}
-function block(col,...p){g.fillStyle=col;g.fillRect(...p)}
-function dot(col,x,y,r){g.fillStyle=col;g.beginPath();g.arc(x,y,r,0,2*pi);g.fill()}
-block('#a8d9df',0,0,1200,800);dot('#ffedb3',852,135,87);
-for(let i=0;i<65;i++)block('#fff8db85',rand()*1200,rand()*235,rand()*160,rand()*6);
-for(let k=0;k<3;k++)for(let x=0;x<1200;x+=2){let y=210+45*k+43*Math.sin(x*.009+k)+22*Math.sin(x*.019+k)+rand()*7;block(['#7eb2b7','#518f98','#2a767c'][k],x,y,3,460-y)}
-block('#118ba1',0,402,1200,400);
-for(let i=0;i<3000;i++)block(['#044f733f','#8ee5df88','#f4ffdca8'][i%3],rand()*1200,405+rand()*395,3+rand()*43,1+rand()*4);
-poly('#205751',0,106,250,220,450,284,654,431,770,594,0,800);
-for(let i=0;i<460;i++){let x=rand()*650,y=140+x*.49+rand()*245;dot(['#1a5444','#648239','#99a047','#326947'][i%4],x,y,5+rand()*32)}
-function house(x,y,w,h){let col=['#ffe3a5','#f7b67c','#f9efd1','#ee906c','#fcd26c'][Math.floor(rand()*5)],roof=rand()*18+12;
-block(col,x,y,w,h);block('#bd633e66',x+w*.73,y,w*.27,h);poly('#ae4227',x-5,y,x+w*.21,y-roof,x+w*.85,y-roof,x+w+5,y);poly('#ee6733',x-4,y-3,x+w*.21,y-roof,x+w*.65,y-roof,x+w*.78,y-3);
-for(let i=9;i<w-10;i+=21)for(let j=12;j<h-12;j+=28){block('#234649',x+i,y+j,10,16);block('#fff2c8',x+i-2,y+j+16,14,3);if(rand()<.6)block('#488481',x+i-5,y+j,4,16)}}
-for(let k=0;k<5;k++)for(let x=-30;x<365+k*66;x+=62+rand()*40)house(x,172+k*73+x*.24-rand()*43,65+rand()*45,85+rand()*65);
-for(let i=0;i<160;i++){let x=rand()*730,y=725-x*.14+rand()*103;dot(['#193e3b','#287058','#9aa834','#f09137'][i%4],x,y,rand()*34)}
-for(let x of [65,147,383,533]){let y=700-x*.13;poly('#143d35',x-21,y,x-15,y-140,x,y-252,x+19,y-116,x+23,y);for(let i=0;i<80;i++)dot('#205441',x+rand()*28-14,y-rand()*194,rand()*9)}
-for(let [x,y,s] of [[860,582,1],[1067,706,.77],[1120,470,.36],[775,460,.32]]){g.save();g.translate(x,y);g.scale(s,s);block('#423728',0,-150,4,150);poly('#fff3cf',-5,-145,-5,-20,-87,-20);poly('#ffaf54',10,-121,63,-24,10,-24);poly('#982f1e',-96,-13,79,-13,53,8,-76,8);block('#fff3cf',-91,-13,168,6);g.restore()}
-for(let i=0;i<30000;i++)block('#fff2cb25',rand()*1200,rand()*800,rand()*4,rand()*4);
-let t=canvas(820,800),a=ctx(t);a.fillStyle='#e6ebe7';a.fillRect(0,0,820,800);
-[[218,267,.48],[868,511,-.72],[469,401,1.61],[157,537,-1.14],[1031,646,.25],[593,545,2.8]].forEach(([x,y,r],i)=>{a.save();a.translate(i%2?605:210,144+Math.floor(i/2)*254);a.rotate(r);a.scale(1.03,1.03);a.beginPath();a.moveTo(-84,-84);for(let j=0;j<4;j++){let h=(i+j)%3?1:-1;a.lineTo(-17,-84);a.bezierCurveTo(-5,-84,-44,-84-41*h,0,-84-41*h);a.bezierCurveTo(44,-84-41*h,5,-84,17,-84);a.lineTo(84,-84);a.rotate(pi/2)}a.closePath();a.clip();a.drawImage(c,-x,-y);a.restore()});
-photos=[c,t];raw=photos.slice();corners=photos.map(frame);cache=null;example=true;sample0.hidden=sample1.hidden=false;threshold.value=29;overlay.checked=true;zoom(0);segment();run()}
-let stream=null,live=false,calibrating=false,cal=null,timer,liveID=0,scanning=false;
-const video=$('camera'),liveCanvas=$('liveMarks');
-function stopLive(){
-live=false;liveID++;epoch++;clearTimeout(timer);scanning=false;
-if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
-$('feed').hidden=true;tray.hidden=false;$('liveTools').hidden=true;$('startAR').hidden=false;
-$('photoTools').hidden=false;$('trayTitle').textContent='Loose pieces';$('changeTray').disabled=false;$('editTray').disabled=false;refresh()
-}
-async function startAR(){
-if(!photos[0]){pick(0);return}
-if(!navigator.mediaDevices?.getUserMedia){$('notice').textContent='Camera access unavailable here. Open this file in a browser that allows local camera access or serve it over HTTPS or localhost. You can still use Photo.';return}
-$('notice').textContent='Requesting camera access…';$('startAR').disabled=true;
-try{
-stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
-video.srcObject=stream;await video.play();
-if(example){photos[1]=raw[1]=null;sample1.hidden=true}
-$('liveRange').value=threshold.value;cal=null;live=true;epoch++;pieces=[];moving=boxing=false;current=0;overlay.checked=true;
-$('feed').hidden=false;tray.hidden=true;$('liveTools').hidden=false;$('startAR').hidden=true;$('photoTools').hidden=true;$('trayTitle').textContent='Live camera';$('changeTray').disabled=true;$('editTray').disabled=true;
-$('notice').textContent='Hold steady. Matching group colors show likely neighbors. Cyan = solo · Gray = unsure.';
-stream.getVideoTracks()[0].onended=()=>{if(live)stopLive()};
-refresh();scan(++liveID)
-}catch(e){stopLive();$('notice').textContent='Camera unavailable. Check camera permissions and open in a browser over HTTPS or localhost if needed. Photo mode still works.'}
-finally{$('startAR').disabled=false}}
-function capture(){
-let w=video.videoWidth,h=video.videoHeight,s=Math.min(1,1100/Math.max(w,h)),c=canvas(Math.round(w*s),Math.round(h*s));ctx(c).drawImage(video,0,0,c.width,c.height);return c}
-function calibrate(){
-if(!live)return;clearTimeout(timer);liveID++;epoch++;scanning=false;calibrating=true;edit(1,capture());heading.textContent='Calibrate camera view';if(cal){quad=structuredClone(cal.q);ratio.value=cal.r;showQuad()}}
-dialog.addEventListener('close',()=>{if(calibrating){calibrating=false;if(live)scan(++liveID)}})
-function project(p,c){
-if(!cal)return p;
-let [a,b,d,e]=cal.q,X=b.x-d.x,Y=b.y-d.y,U=e.x-d.x,V=e.y-d.y,A=a.x-b.x+d.x-e.x,B=a.y-b.y+d.y-e.y,G=(A*V-B*U)/(X*V-Y*U),J=(X*B-Y*A)/(X*V-Y*U),u=p.x/c.width,v=p.y/c.height,z=1+G*u+J*v,f=u*(1+G)/z,g=v*(1+J)/z;
-return{x:a.x+f*(b.x-a.x)+g*(e.x-a.x),y:a.y+f*(b.y-a.y)+g*(e.y-a.y)}}
-function marks(){
-if(!live||!raw[1])return;
-adjacency();liveCanvas.width=raw[1].width;liveCanvas.height=raw[1].height;
-let g=ctx(liveCanvas),r=Math.max(liveCanvas.width,liveCanvas.height)*.031;
-pieces.forEach(({x,y,img,pose},i)=>{outline(g,pieces[i],r*.18,true);let p=project({x:x+img.width/2,y:y+img.height/2},photos[1]);if(pose)label(g,p.x,p.y,i,r);else{g.fillStyle='#263737ba';g.beginPath();g.arc(p.x,p.y,r,0,pi*2);g.fill();g.fillStyle='white';g.font='bold '+r+'px system-ui';g.textAlign='center';g.fillText('?',p.x,p.y+r*.34)}})}
-async function scan(id){
-if(!live||id!==liveID)return;scanning=true;
-try{
-let c=capture();if(cal&&(cal.w!==c.width||cal.h!==c.height))cal=null;
-raw[1]=c;corners[1]=cal?cal.q:frame(c);photos[1]=cal?rectify(c,cal.q,cal.r):c;
-segment();if(pieces.length>16){pieces=pieces.sort((a,b)=>b.img.width*b.img.height-a.img.width*a.img.height).slice(0,16);refresh()}
-marks();statusText('Scanning…');await tick();if(!live||id!==liveID)return;
-cache??=sift(photos[0]);
-for(let p of pieces){await tick();if(!live||id!==liveID)return;p.auto=p.pose=locate(p,cache);marks();paint()}
-refresh();marks();statusText(pieces.length?'Cyan = solo · Gray = uncertain · Other colors = nearby groups':'No pieces detected. Adjust separation.')
-}catch(e){console.error(e);statusText('Hold steady and retry')}
-if(live&&id===liveID){scanning=false;timer=setTimeout(()=>scan(id),1450)}}
-function freeze(){if(!live)return;stopLive();$('notice').textContent='Camera stopped. Inspect the last frame or match again.';if(pieces.length)run()}
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&live)freeze()});
-window.addEventListener('pagehide',()=>{if(stream)stopLive()});
-
-demo()
-</script></html>
+<p>Photos are processed on this device. The installed app also works offline, and offers a reload when a new version is out.</p></dialog>
+<dialog id=info><h2>Matching camera photos<i></i><button onclick="info.close()">Close</button></h2><p>1. Load the finished picture or box art under Reference. It is cropped and straightened automatically. If no clear edge is found, drag the corners yourself. Use Transform to rotate or adjust.</p><p>2. Spread some pieces face up on a plain surface with gaps between them, then tap Take photo. Avoid glare, shadows and blur, and fill the frame with the pieces.</p><p>3. Pieces are detected, perspective is corrected and matching starts by itself. A rectangular mat gives the best correction. Without one, a clear tilt is worked out from eight or more pieces.</p><p>4. If a piece is missed, adjust Separation or use Select area and drag a tight rectangle around it. Remove unwanted detections using the piece cards.</p><p>5. The percentage shows how closely the piece's colors follow the reference at that spot. It is evidence, not a probability. Plain or repetitive pieces are left unplaced when the evidence is thin.</p><p>6. Matching outline colors mark connected groups of likely neighbors. Cyan marks isolated matches and gray marks unplaced pieces. Select a piece to see its direct neighbors.</p><p>7. To place a piece yourself, choose it, tap Place manually and drag on the reference. Rotate and scale as needed. Matching again replaces manual edits. Save map exports the placements at full size.</p></dialog>
+<script src="js/vision/sift.js"></script>
+<script src="js/vision/locate.js"></script>
+<script src="js/vision/segment.js"></script>
+<script src="js/vision/plane.js"></script>
+<script src="js/vision/ops.js"></script>
+<script src="js/pool.js"></script>
+<script src="js/gpu.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/state.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/render.js"></script>
+<script src="js/pieces.js"></script>
+<script src="js/sample.js"></script>
+</html>
