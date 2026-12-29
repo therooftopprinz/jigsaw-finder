@@ -2,10 +2,6 @@
 function pick(i) {
   choosePhoto(file, i);
 }
-// Opens the phone's own camera app, which focuses and exposes far better than a video stream.
-function takePhoto() {
-  choosePhoto(camera, 1);
-}
 function choosePhoto(input, i) {
   input.value = '';
   input.onchange = () => {
@@ -13,17 +9,33 @@ function choosePhoto(input, i) {
   };
   input.click();
 }
+async function decode(blob) {
+  try {
+    return await createImageBitmap(blob);
+  } catch {
+    // Some phones refuse very large photos here but still decode them as an image element.
+    const im = new Image();
+    im.src = URL.createObjectURL(blob);
+    try {
+      await im.decode();
+      return im;
+    } finally {
+      URL.revokeObjectURL(im.src);
+    }
+  }
+}
 async function load(i, blob) {
   const id = ++task;
   let c;
   notice.textContent = '';
   try {
-    const im = await createImageBitmap(blob),
+    const im = await decode(blob),
       s = Math.min(1, 2400 / Math.max(im.width, im.height));
     c = canvas(Math.round(im.width * s), Math.round(im.height * s));
     ctx(c).drawImage(im, 0, 0, c.width, c.height);
-    im.close();
-  } catch {
+    im.close?.();
+  } catch (e) {
+    console.error(e);
     notice.textContent = 'Could not read photo. Try JPEG or PNG.';
     return;
   }
