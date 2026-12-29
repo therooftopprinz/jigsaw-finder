@@ -1,163 +1,71 @@
-// The working set: finding pieces, matching them and editing placements.
-async function segment() {
-  const id = ++epoch,
-    c = photos[1];
-  pieces = [];
-  current = 0;
-  moving = boxing = false;
-  refresh();
-  if (!c) return;
-  statusText('Finding pieces…');
-  try {
-    const found = await Engine.run('segment', { im: data(c), separation: separation() }, () => id === epoch);
-    if (id !== epoch) return;
-    pieces = found.map(({ x, y, r, b, width, height, data }) => ({
-      x,
-      y,
-      r,
-      b,
-      img: toCanvas({ width, height, data })
-    }));
-  } catch (e) {
-    console.error(e);
-    if (id === epoch) statusText('Could not process image. Try a smaller crop.');
-    return;
-  }
-  refresh();
-  if (photos[0] && pieces.length) run();
-}
-// Reference features are kept until the reference changes.
-let learned = {};
-function learn() {
-  const photo = photos[0];
-  if (learned.photo !== photo) {
-    // One at a time, so a replaced photo can never overwrite its successor.
-    const ready = Promise.resolve(learned.ready)
-      .catch(() => {})
-      .then(() =>
-        Engine.setReference(data(photo), f => {
-          if (photo === photos[0]) statusText('Studying the reference… ' + Math.round(f * 100) + '%');
-        })
-      );
-    const mine = (learned = { photo, ready });
-    ready.catch(() => {
-      if (learned === mine) learned = {};
-    });
-  }
-  return learned.ready;
-}
-async function run() {
-  if (!photos[0] || !pieces.length) return;
-  const id = ++epoch,
-    alive = () => id === epoch,
-    list = pieces.slice();
-  match.disabled = true;
-  moving = boxing = false;
-  statusText('Studying the reference…');
-  try {
-    await learn();
-    if (!alive()) return;
-    let done = 0,
-      queued = false;
-    statusText('Matching ' + list.length + ' pieces…');
-    await Engine.place(
-      list.map(p => data(p.img)),
-      (i, pose) => {
-        list[i].auto = list[i].pose = pose;
-        done = Math.min(list.length, done + 1);
-        statusText('Matching ' + done + ' of ' + list.length + '…');
-        if (!queued) {
-          queued = true;
-          requestAnimationFrame(() => {
-            queued = false;
-            if (alive()) paint();
-          });
-        }
-      },
-      alive
-    );
-    if (!alive()) return;
-    refresh();
-    engine.textContent = Engine.describe();
-    if (!pieces.some(p => p.pose)) statusText('No confident match. Try a sharper, closer photo in even light.');
-  } catch (e) {
-    console.error(e);
-    if (alive()) statusText('Could not process image. Try a smaller crop.');
-  } finally {
-    if (alive()) match.disabled = false;
-  }
-}
+// The pieces of all photos: choosing them and editing their placements.
 function refresh() {
+  sync();
   adjacency();
-  let p = pieces[current],
-    v = p?.pose;
-  match.disabled = !photos[0] || !pieces.length;
-  count.textContent = pieces.filter(a => a.pose).length + ' / ' + pieces.length + ' placed';
+  listSheets();
+  if (sheet()) threshold.value = sheet().separation;
+  const p = pieces[current],
+    v = p?.pose,
+    placed = pieces.filter(a => a.pose).length;
+  match.disabled = busy > 0 || !reference || !pieces.length;
+  addReference.hidden = !!reference && !example;
+  addReference.className = 'primary ' + (reference ? 'corner' : 'empty');
+  noSets.hidden = sheets.length > 0;
+  count.hidden = !pieces.length;
+  count.textContent = (example ? 'Sample · ' : '') + placed + ' / ' + pieces.length + ' placed';
   statusText(
-    !photos[0]
-      ? 'Add a reference photo'
-      : !photos[1]
-        ? 'Add a loose pieces photo'
-        : !pieces.length
-          ? 'No pieces found. Adjust separation or select an area'
-          : boxing
-            ? 'Drag around a piece'
-            : moving
-              ? 'Tap or drag on the reference'
-              : v
-                ? ''
-                : 'Choose Match pieces or place manually'
+    !reference
+      ? 'Add the finished picture'
+      : !sheets.length
+        ? 'Take a photo of some loose pieces'
+        : boxing
+          ? 'Drag around a missed piece below'
+          : moving
+            ? 'Tap or drag on the reference to place ' + nameOf(p)
+            : p
+              ? describePiece(p)
+              : !sheet().pieces.length
+                ? sheet().ready
+                  ? 'No pieces found in set ' + sheet().name + '. Change Separation in the ⋯ menu'
+                  : 'Finding pieces…'
+                : placed < pieces.length
+                  ? 'Gray pieces are not placed. Tap one for options'
+                  : 'Tap a piece for details'
   );
-  strip.replaceChildren();
-  pieces.forEach(({ img, pose }, i) => {
-    let b = document.createElement('button');
-    b.className = i === current ? 'active' : '';
-    b.innerHTML =
-      '<span>Piece ' +
-      (i + 1) +
-      '<small>' +
-      (pose ? (pose.n ? Math.round(pose.score * 100) + '% match' : 'Manual') : 'Unplaced') +
-      '</small></span>';
-    let c = canvas(img.width, img.height);
-    ctx(c).drawImage(img, 0, 0);
-    b.prepend(c);
-    b.onclick = () => choose(i);
-    strip.append(b);
-  });
-  if (v && !moving)
-    statusText(
-      p.near.length ? 'Likely adjacent to ' + p.near.map(j => '#' + (j + 1)).join(', ') : 'No adjacent match found'
-    );
-  adjust.hidden = !p || !photos[0];
-  selected.textContent = 'Piece ' + (current + 1);
+  adjust.hidden = !p || !reference;
+  selected.textContent = p ? nameOf(p) : '';
   move.className = moving ? 'active' : '';
-  move.textContent = moving ? 'Finish placing' : 'Place manually';
-  box.className = boxing ? 'active' : '';
+  move.textContent = moving ? 'Done' : 'Place';
   angle.disabled = size.disabled = !v;
   angle.value = v ? (v.a * 180) / pi : 0;
   size.value = v ? Math.log2(v.s) : 0;
-  outputs();
   paint();
+  save();
+}
+function describePiece(p) {
+  if (!p.pose) return nameOf(p) + ' is not placed. Tap Place to do it by hand';
+  return (
+    nameOf(p) +
+    (p.pose.n ? ' · ' + Math.round(p.pose.score * 100) + '% match' : ' · placed by hand') +
+    (p.near.length ? ' · likely next to ' + p.near.map(j => nameOf(pieces[j])).join(', ') : '')
+  );
 }
 function choose(i, center = true) {
   current = i;
+  if (i >= 0) shown = sheets.indexOf(pieces[i].sheet);
   moving = boxing = false;
-  let v = pieces[i].pose;
+  const v = pieces[i]?.pose;
   if (center && v && Z > 1) view(Z, v.x, v.y);
   refresh();
-  strip.children[i]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-}
-function outputs() {
-  degrees.value = angle.value + '°';
-  scaleOut.value = (2 ** size.value).toFixed(2) + '×';
 }
 function adjustPiece() {
   let p = pieces[current];
+  p.edited = true;
   p.pose = { ...p.pose, n: 0, a: (angle.value * pi) / 180, s: 2 ** size.value };
   overlay.checked = true;
-  outputs();
   paint();
-  strip.children[current].querySelector('small').textContent = 'Manual';
+  statusText(describePiece(p));
+  save();
 }
 function toggleMove() {
   moving = !moving;
@@ -166,7 +74,7 @@ function toggleMove() {
   refresh();
 }
 function manualBox() {
-  if (!photos[1]) return pick(1);
+  if (!sheet()) return pick(1);
   boxing = !boxing;
   moving = false;
   refresh();
@@ -174,13 +82,14 @@ function manualBox() {
 function restore() {
   let p = pieces[current];
   p.pose = p.auto;
+  p.edited = false;
   moving = false;
   refresh();
 }
 function removePiece() {
-  epoch++;
-  pieces.splice(current, 1);
-  current = 0;
+  const gone = pieces[current];
+  gone.sheet.pieces = gone.sheet.pieces.filter(p => p !== gone);
+  current = -1;
   moving = false;
   refresh();
 }
@@ -192,9 +101,10 @@ tray.onpointerdown = e => {
     return;
   }
   let i = pieces.findIndex(
-    ({ x, y, img }) => p.x >= x - 8 && p.y >= y - 8 && p.x <= x + img.width && p.y <= y + img.height
+    ({ x, y, img, sheet: s }) =>
+      s === sheet() && p.x >= x - 8 && p.y >= y - 8 && p.x <= x + img.width && p.y <= y + img.height
   );
-  if (i >= 0) choose(i);
+  choose(i);
 };
 tray.onpointermove = e => {
   if (!rect) return;
@@ -211,13 +121,15 @@ tray.onpointerup = () => {
   y = clamp(Math.min(y, y + h), 0, tray.height);
   w = Math.min(Math.abs(w), tray.width - x);
   h = Math.min(Math.abs(h), tray.height - y);
-  if (w > 15 && h > 15) {
+  const s = sheet();
+  if (w > 15 && h > 15 && s?.flat.canvas) {
     let c = canvas(w, h);
-    ctx(c).drawImage(photos[1], -x, -y);
-    const piece = { x, y, r: x + w, b: y + h, img: c };
-    pieces = Vision.readingOrder([...pieces, piece]);
-    epoch++;
+    ctx(c).drawImage(s.flat.canvas, -x, -y);
+    const piece = makePiece(s, c, { x, y, r: x + w, b: y + h });
+    s.pieces = Vision.readingOrder([...s.pieces, piece]);
+    sync();
     choose(pieces.indexOf(piece));
+    place([piece], () => s.pieces.includes(piece));
   } else paint();
 };
 // The reference: tap a piece to choose it, drag to pan, pinch, double-tap or scroll to zoom.
@@ -240,6 +152,7 @@ function startGesture() {
 function dragPiece(p) {
   const t = pieces[current],
     { x, y } = onBoard(p);
+  t.edited = true;
   t.pose = {
     s: Math.min(1, (board.width * 0.2) / t.img.width),
     a: 0,
@@ -252,18 +165,19 @@ function dragPiece(p) {
 }
 let tap = null;
 board.onpointerdown = e => {
-  if (!photos[0] || fingers.size > 1) return;
+  if (!reference || fingers.size > 1) return;
   board.setPointerCapture(e.pointerId);
   const p = point(board, e);
   fingers.set(e.pointerId, p);
-  const placing = moving && pieces[current];
+  const placing = moving ? pieces[current] : null;
   if (fingers.size === 1) {
-    tap = { x: e.clientX, y: e.clientY, before: placing && placing.pose };
+    tap = { x: e.clientX, y: e.clientY, before: placing?.pose, edited: placing?.edited };
     if (placing) dragPiece(p);
   } else {
     // The first finger was the start of a pinch, not a placement.
     if (tap && placing) {
       placing.pose = tap.before;
+      placing.edited = tap.edited;
       paint();
     }
     tap = null;
@@ -296,7 +210,7 @@ board.onpointerup = e => {
   const i = pieces.findIndex(
     t => t.pose && dist(at, t.pose) < Math.max((board.width * 0.024) / Z, t.img.width * t.pose.s * 0.4)
   );
-  if (i >= 0) choose(i, false);
+  choose(i, false);
 };
 board.onlostpointercapture = e => {
   fingers.delete(e.pointerId);
@@ -310,7 +224,7 @@ board.addEventListener(
   'wheel',
   e => {
     // Fully zoomed out, scrolling down belongs to the page.
-    if (!photos[0] || (Z === 1 && e.deltaY > 0)) return;
+    if (!reference || (Z === 1 && e.deltaY > 0)) return;
     e.preventDefault();
     const p = point(board, e);
     zoomAt(Z * 2 ** (-e.deltaY * (e.deltaMode ? 0.05 : 0.002)), onBoard(p), p);
