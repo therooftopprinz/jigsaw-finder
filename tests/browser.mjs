@@ -301,7 +301,7 @@ const steps = {
     assert.deepEqual(await counts(), [4, 2]);
     // The sample replaces the work only after asking, and is not itself kept.
     await menu(page, 'Sample');
-    await page.waitForFunction(() => example && pieces.length === 6);
+    await page.waitForFunction(() => example && sheets.length === 1 && pieces.length === 6);
     await settled(page);
     await page.reload();
     await settled(page);
