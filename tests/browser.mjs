@@ -170,8 +170,13 @@ const steps = {
         shots.map(s => s.pieces)
       );
     const counts = () => page.evaluate(() => sheets.map(s => s.pieces.length));
+    // Also while a sample piece is being placed.
+    await settled(page);
+    await tap(page, 'A1');
+    await page.locator('#move').click();
     await choose(page, '#addReference', await png(page, art, 60));
     await page.waitForFunction(() => !example && reference);
+    assert.match(await page.locator('#notice').textContent(), /cropped and straightened/);
     // One photo, then two more at once.
     await choose(page, 'button:has-text("Take photo")', files[0]);
     await page.waitForFunction(() => pieces.length === 9);
@@ -244,6 +249,15 @@ const steps = {
     await page.reload();
     await settled(page);
     assert.ok(await page.evaluate(() => sheets.every(s => s.matched)), 'matching was finished');
+    const angle = () =>
+      page.evaluate(n => Math.round((pieces.find(p => nameOf(p) === n).pose.a * 180) / Math.PI), chosen);
+    assert.equal(await angle(), 42, 'matching again keeps placements made by hand');
+    // They do not carry over to another picture.
+    await page.locator('#more').click();
+    await choose(page, '#menu button:has-text("Change picture")', await png(page, art, 40));
+    await page.waitForFunction(() => !pieces.some(p => p.edited));
+    await settled(page);
+    assert.notEqual(await angle(), 42);
     // The sample replaces the work only after asking, and is not itself kept.
     await menu(page, 'Sample');
     await page.waitForFunction(() => example && pieces.length === 6);

@@ -71,7 +71,6 @@ async function place(list, wanted) {
   if (!busy) progress = { done: 0, total: 0 };
   busy++;
   progress.total += list.length;
-  for (const p of list) p.edited = false;
   refresh();
   statusText('Studying the reference…');
   const seen = new Set();
@@ -85,7 +84,7 @@ async function place(list, wanted) {
       (i, pose) => {
         const p = list[i];
         p.auto = pose;
-        // Never undo a placement made by hand while this was running.
+        // Never undo a placement made by hand. The undo button brings this one back.
         if (!p.edited) p.pose = pose;
         if (!seen.has(i)) progress.done++;
         seen.add(i);

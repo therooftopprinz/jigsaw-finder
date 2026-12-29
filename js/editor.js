@@ -83,11 +83,16 @@ function clearSample() {
   sheets = [];
   pieces = [];
   current = -1;
+  moving = boxing = false;
+  zoom(0);
 }
 // Whenever there is a reference and a photo of pieces, matching starts by itself.
 function useReference(flat, raw, q) {
   clearSample();
   reference = { flat: keep(flat), raw, corners: q };
+  // Placements belong to the picture they were made on.
+  for (const p of pieces) Object.assign(p, { pose: null, auto: null, edited: false });
+  moving = false;
   zoom(0);
   refresh();
   run();

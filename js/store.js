@@ -25,7 +25,7 @@ async function encode(p) {
   p.blob = blob;
 }
 
-let database;
+let database, persisted;
 function openStore() {
   return (database ??= new Promise((resolve, reject) => {
     const request = indexedDB.open('piecefinder', 1);
@@ -98,6 +98,8 @@ async function writeWork() {
     for (const [id, blob] of used) if (!present.has(id)) store.put(blob, id);
   };
   await done;
+  // Ask the browser not to evict the work when the device runs low on space.
+  if (!persisted) persisted = navigator.storage?.persist?.().catch(() => {}) || true;
 }
 
 // Free full-size canvases that are safely encoded and not on screen.
@@ -128,6 +130,7 @@ function saveNow() {
       saveAgain = false;
       try {
         await writeWork();
+        saveFailed = false;
       } catch (e) {
         console.error(e);
         if (!saveFailed) notice.textContent = 'Your work could not be saved on this device.';
