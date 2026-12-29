@@ -9,6 +9,7 @@ const SHELL = [
   'js/update.js',
   'js/vision/sift.js',
   'js/vision/locate.js',
+  'js/vision/closer.js',
   'js/vision/segment.js',
   'js/vision/plane.js',
   'js/vision/ops.js',

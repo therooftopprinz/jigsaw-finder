@@ -5,6 +5,7 @@
   const size = Math.max(2, Math.min(navigator.deviceMemory <= 2 ? 4 : 16, cores));
   const pool = new Pool({ size, spawn: () => new Worker('js/worker.js'), inline: Vision.createOps() });
   let gpu = null;
+  let pieceSize = 0; // of a typical piece, in reference pixels
   // Matching must not hang on a graphics driver that never answers.
   const gpuReady = Promise.race([
     Matcher.create({ software: root.PIECEFINDER_SOFTWARE_GPU }),
@@ -22,7 +23,9 @@
     async setReference(im, progress = () => {}) {
       let done = 0;
       const tiles = Vision.tiles(im.width, im.height);
+      pieceSize = 0;
       const thumb = pool.run('thumbnail', { im });
+      const reliefs = Promise.all(['fine', 'wide', 'coarse'].map(band => pool.run('relief', { im, band })));
       const parts = await Promise.all(
         tiles.map(tile =>
           pool.run('tile', { im: Vision.crop(im, tile.x, tile.y, tile.w, tile.h), tile }).then(f => {
@@ -34,7 +37,8 @@
       const features = Vision.join(parts);
       await gpuReady;
       if (gpu && !gpu.lost) gpu.setReference(features);
-      await pool.broadcast('reference', { features, thumb: await thumb });
+      const [fine, wide, coarse] = await reliefs;
+      await pool.broadcast('reference', { features, thumb: await thumb, fine, wide, coarse });
       return features.n;
     },
 
@@ -49,16 +53,16 @@
       return pool.run('nearest', { features }, alive);
     },
 
-    // Place all pieces of one photo. onPose(index, pose or null) fires as results come in.
-    async place(images, onPose, alive = () => true) {
+    // Place all pieces of one photo. onPose(index, pose or null) fires as results come in, and
+    // onCloser(count) when some pieces need a closer look.
+    async place(images, onPose, alive = () => true, onCloser = () => {}) {
       const look = async (im, options) => {
         const f = await pool.run('features', { im, ...options }, alive);
         const pairs = f && (await Engine.nearest(f.features, alive));
         if (!pairs) return null;
         const job = { ...f, pairs };
         const found = await pool.run('pose', job, alive);
-        if (!alive()) return null;
-        return { job, pose: Vision.accept(found) };
+        return alive() ? { im, job, found, pose: Vision.settle(found) } : null;
       };
       const work = await Promise.all(
         images.map(async (im, i) => {
@@ -69,16 +73,27 @@
         })
       );
       if (!alive()) return;
-      // Second look, now that the confident pieces have revealed the scale of the shot.
-      const scale = Vision.sharedScale(work.map(w => w?.pose));
+      // Pieces of one photo share one scale. Knowing it makes the rest far easier to place.
+      const size = im => Math.sqrt(im.width * im.height);
+      const middle = list => list.sort((a, b) => a - b)[list.length >> 1];
+      const common = Vision.commonScale(work.map(w => w?.found?.exact)) || Vision.sharedScale(work.map(w => w?.pose));
+      // Or go by the size of pieces placed before.
+      const scale = common || pieceSize / middle(images.map(size));
       if (!scale) return;
+      // A placement at another scale is in doubt, unless a lot speaks for it.
+      const doubtful = ({ pose: p }) => common && p.n < 12 && Math.abs(Math.log(p.s / common)) > 0.15;
+      const left = work.filter(w => w && (!w.pose || doubtful(w)));
+      if (left.length) onCloser(left.length);
       await Promise.all(
-        work.map(async (w, i) => {
-          if (!w || (w.pose && Math.abs(Math.log(w.pose.s / scale)) < 0.15)) return;
+        left.map(async w => {
           const found = await pool.run('pose', { ...w.job, scale }, alive);
-          if (alive()) onPose(i, Vision.accept(found, scale));
+          w.pose = found && Vision.settle(found, scale);
+          if (!w.pose) w.pose = await pool.run('closer', { im: w.im, scale }, alive);
+          if (alive()) onPose(work.indexOf(w), w.pose);
         })
       );
+      const placed = work.filter(w => w?.pose);
+      if (alive() && placed.length > 2) pieceSize = middle(placed.map(w => size(w.im) * w.pose.s));
     }
   };
   root.Engine = Engine;

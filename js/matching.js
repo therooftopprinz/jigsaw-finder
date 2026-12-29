@@ -97,7 +97,8 @@ async function place(list, wanted) {
           paint();
         });
       },
-      alive
+      alive,
+      count => statusText('Looking closer at ' + count + (count === 1 ? ' piece…' : ' pieces…'))
     );
     ok = alive();
   } catch (e) {

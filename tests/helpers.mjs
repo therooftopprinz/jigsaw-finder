@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
 const require = createRequire(import.meta.url);
-for (const f of ['sift', 'locate', 'segment', 'plane', 'ops']) require(`../js/vision/${f}.js`);
+for (const f of ['sift', 'locate', 'closer', 'segment', 'plane', 'ops']) require(`../js/vision/${f}.js`);
 require('../js/pool.js');
 export const { Vision, Pool } = globalThis;
 

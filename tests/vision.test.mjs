@@ -36,6 +36,38 @@ test('finds pieces across a hard shadow, with a dark floor beyond the table edge
   }
 });
 
+test('places look-alike fur by its strands once the scale is known', () => {
+  // Dark fur: hardly any features, and the same colors everywhere.
+  const dark = fur();
+  for (let i = 0; i < dark.data.length; i++) if (i % 4 < 3) dark.data[i] = 12 + dark.data[i] * 0.25;
+  const reference = { thumb: V.thumbnail(dark) };
+  for (const band of ['fine', 'wide', 'coarse']) reference[band] = V.relief(dark, band);
+  const scale = 34 / 50;
+  const { im, pieces } = photo(dark);
+  const found = V.segment(im, 29);
+  let right = 0;
+  for (const p of pieces) {
+    const pose = V.closer(nearest(found, p), reference, scale);
+    if (!pose) continue;
+    assert.ok(Math.hypot(pose.x - p.x, pose.y - p.y) < 6, 'a confident placement must be correct');
+    assert.ok(Math.cos(pose.a + p.a) > 0.99);
+    right++;
+  }
+  assert.ok(right >= 7, `${right} of 9 placed`);
+  const strangers = V.segment(photo(dark, { mirror: true, seed: 8, cols: 2, rows: 2 }).im, 29);
+  assert.equal(strangers.filter(p => V.closer(p, reference, scale)).length, 0);
+});
+
+test('works out the common scale from uncertain guesses', () => {
+  const guess = (s, fine, points = 4000) => ({ s, fine, points });
+  const right = [guess(0.42, 0.7), guess(0.43, 0.6), guess(0.41, 0.66)];
+  const scattered = [guess(0.17, 0.5), guess(0.28, 0.45), guess(0.9, 0.4)];
+  assert.ok(Math.abs(V.commonScale([...right, null, ...scattered]) - 0.42) < 0.02);
+  assert.equal(V.commonScale(scattered), 0);
+  // However well it fits, a guess that leaves only a few pixels says little.
+  assert.equal(V.commonScale([guess(0.05, 0.9, 200), guess(0.05, 0.9, 200)]), 0);
+});
+
 test('places a large joined part', () => {
   // A third of the picture, turned, on a plain table. Its outline is a rough circle.
   const [w, h, a] = [760, 700, 0.7];

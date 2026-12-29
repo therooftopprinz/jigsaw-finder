@@ -6,15 +6,19 @@
   const CLOSER = 900; // for a second try, as joined parts need more
 
   function createOps() {
-    let reference = null; // {features, thumb}
+    let reference = null; // {features, thumb, fine, wide, coarse}
     const search = (im, features, pairs, k, scale) => {
       const p = V.pose(im, features, reference.features, pairs, reference.thumb, scale ? scale / k : 0);
-      return p && { ...p, s: p.s * k };
+      if (!p) return null;
+      // How well do the details fit there?
+      const exact = reference.fine && V.checker(V.sums(im), reference, p.s)(p);
+      return { ...p, s: p.s * k, fine: exact ? exact.fine : 0, exact: exact && { ...exact, s: exact.s * k } };
     };
     return {
       ping: () => true,
       tile: ({ im, tile }) => V.siftTile(im, tile),
       thumbnail: ({ im }) => V.thumbnail(im),
+      relief: ({ im, band }) => V.relief(im, band),
       reference(value) {
         reference = value;
         return true;
@@ -34,6 +38,11 @@
         return { features: V.features(small.im), im: small.im, k: small.k };
       },
       nearest: ({ features }) => V.nearest(features, reference.features),
+      closer({ im, scale }) {
+        const small = V.reduce(im, CLOSER);
+        const p = V.closer(small.im, reference, scale / small.k);
+        return p && { ...p, s: p.s * small.k };
+      },
       pose: ({ im, features, pairs, k, scale }) => search(im, features, pairs, k, scale)
     };
   }
