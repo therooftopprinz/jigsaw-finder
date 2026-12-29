@@ -1,6 +1,6 @@
 // Find how a flat scene was tilted and undo it.
 (root => {
-  const { min, max, floor, hypot, abs, sqrt, round, cbrt } = Math;
+  const { min, max, floor, ceil, hypot, abs, sqrt, round, cbrt } = Math;
   const V = (root.Vision = root.Vision || {});
 
   // Phone main cameras: focal length in units of the longer image side.
@@ -110,10 +110,48 @@
     return z[2] < 0 ? z.map(a => -a) : z;
   }
 
+  // Size of the bumps along the outline: its length per turning. Joined parts have the same knobs as
+  // loose pieces, so unlike the area this does not grow with the number of pieces.
+  function knobs({ width, height, data }, sigma) {
+    const pad = ceil(3 * sigma) + 1;
+    const w = width + 2 * pad;
+    const h = height + 2 * pad;
+    const solid = new Float32Array(w * h);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) solid[(y + pad) * w + x + pad] = data[(y * width + x) * 4 + 3] ? 1 : 0;
+    const m = V.blur(solid, w, h, sigma);
+    let outline = 0;
+    let turning = 0;
+    for (let y = 1; y < h - 1; y++)
+      for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        const gx = (m[i + 1] - m[i - 1]) / 2;
+        const gy = (m[i + w] - m[i - w]) / 2;
+        const g = hypot(gx, gy);
+        if (g < 1e-3) continue;
+        const xx = m[i + 1] + m[i - 1] - 2 * m[i];
+        const yy = m[i + w] + m[i - w] - 2 * m[i];
+        const xy = (m[i + w + 1] - m[i + w - 1] - m[i - w + 1] + m[i - w - 1]) / 4;
+        outline += g;
+        turning += g * min(1, abs(xx * gy * gy - 2 * xy * gx * gy + yy * gx * gx) / g ** 3);
+      }
+    return outline / max(1e-9, turning);
+  }
+
+  // Leaves out parts that are joined already, whose size says nothing about their distance.
+  function loose(pieces) {
+    const low = list => list.slice().sort((a, b) => a - b)[list.length >> 2];
+    const sigma = max(1, 0.03 * sqrt(low(pieces.map(p => p.area))));
+    const count = pieces.map(p => p.area / knobs(p, sigma) ** 2);
+    const one = low(count);
+    return pieces.filter((_, i) => count[i] < one * 1.6);
+  }
+
   // Equal pieces look smaller further away: the cube root of apparent area is linear in image
   // position, with exactly the plane normal as its gradient. Null when the photo is level enough
   // or the pieces do not settle it.
-  function normalFromPieces(im, pieces) {
+  function normalFromPieces(im, all) {
+    const pieces = all.length < 8 ? all : loose(all);
     if (pieces.length < 8) return null;
     const scale = max(im.width, im.height);
     const pts = pieces.map(p => ({

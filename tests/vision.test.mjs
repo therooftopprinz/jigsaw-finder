@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Vision as V, fur, laminate, photo, picture } from './helpers.mjs';
+import { Vision as V, fur, laminate, photo, picture, solid } from './helpers.mjs';
 
 const reference = picture();
 const degrees = (a, b) => (Math.acos(Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) * 180) / Math.PI;
@@ -169,6 +169,53 @@ test('works out a tilted camera from the pieces and levels the photo', () => {
   const after = V.segment(V.rectify(im, view.quad, view.ratio), 29);
   assert.equal(after.length, pieces.length);
   assert.ok(spread(before) > 2 && spread(after) < 1.6, `${spread(before)} then ${spread(after)}`);
+});
+
+// The outline of cols x rows joined pieces, around a point of a 675 x 900 photo.
+function part(cols, rows, x, y, half) {
+  const width = Math.ceil((cols * 2 + 1.2) * half);
+  const height = Math.ceil((rows * 2 + 1.2) * half);
+  const data = new Uint8ClampedArray(width * height * 4);
+  let area = 0;
+  for (let j = 0; j < height; j++)
+    for (let i = 0; i < width; i++)
+      for (let c = 0; c < cols * rows; c++) {
+        const u = (i + 0.5 - width / 2) / half + cols - 1 - 2 * (c % cols);
+        const v = (j + 0.5 - height / 2) / half + rows - 1 - 2 * Math.floor(c / cols);
+        // Every other piece is turned, so knobs meet dents.
+        if (((c % cols) + Math.floor(c / cols)) % 2 ? !solid(v, u) : !solid(u, v)) continue;
+        data[(j * width + i) * 4 + 3] = 255;
+        area++;
+        break;
+      }
+  return { x: x - width / 2, y: y - height / 2, r: x + width / 2, b: y + height / 2, width, height, area, data };
+}
+
+test('does not mistake joined parts for pieces close to the camera', () => {
+  const im = { width: 675, height: 900 };
+  const joined = size => [
+    part(3, 3, 190, 200, size(200)),
+    part(2, 3, 480, 200, size(200)),
+    part(2, 2, 450, 460, size(460)),
+    part(1, 2, 150, 460, size(460))
+  ];
+  const single = (x, y, size) => part(1, 1, x, y, size(y));
+  const level = () => 30;
+  const few = [
+    [290, 540],
+    [180, 640],
+    [320, 690],
+    [560, 650],
+    [430, 820]
+  ].map(([x, y]) => single(x, y, level));
+  assert.equal(V.normalFromPieces(im, [...joined(level), ...few]), null);
+  // With enough loose pieces a real tilt still shows, joined parts or not.
+  const tilted = y => 30 * (1 + 0.6 * (y / 900 - 0.5)) ** 1.5;
+  const loose = [120, 330, 540].flatMap(x => [350, 560, 680, 800].map(y => single(x, y, tilted)));
+  const alone = V.normalFromPieces(im, loose);
+  const mixed = V.normalFromPieces(im, [...joined(tilted), ...loose]);
+  assert.ok(alone && mixed);
+  assert.ok(degrees(alone, mixed) < 2, `${degrees(alone, mixed)} degrees apart`);
 });
 
 test('leaves a level photo alone', () => {

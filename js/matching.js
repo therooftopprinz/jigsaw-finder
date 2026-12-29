@@ -94,6 +94,8 @@ async function place(list, wanted) {
         queued = true;
         requestAnimationFrame(() => {
           queued = false;
+          countPlaced();
+          countSheets();
           paint();
         });
       },

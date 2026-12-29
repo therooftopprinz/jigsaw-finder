@@ -48,6 +48,13 @@ function showSheet(i) {
   if (pieces[current]?.sheet !== sheets[i]) current = -1;
   refresh();
 }
+const tally = s => (s.ready ? s.pieces.filter(p => p.pose).length + '/' + s.pieces.length : '…');
+// Only the numbers: replacing the buttons while matching could swallow a tap.
+function countSheets() {
+  [...sheetList.children].forEach((item, i) => {
+    if (sheets[i]) item.firstChild.lastChild.data = tally(sheets[i]);
+  });
+}
 function listSheets() {
   sheetList.replaceChildren(
     ...sheets.map((s, i) => {
@@ -57,7 +64,7 @@ function listSheets() {
       item.className = 'sheet' + (i === shown ? ' active' : '');
       item.style.setProperty('--set', colorOf(s));
       name.textContent = s.name;
-      open.append(name, s.ready ? s.pieces.filter(p => p.pose).length + '/' + s.pieces.length : '…');
+      open.append(name, tally(s));
       open.setAttribute('aria-label', 'Show set ' + s.name);
       open.onclick = () => showSheet(i);
       item.append(open);

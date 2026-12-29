@@ -46,7 +46,7 @@ const sample = (im, x, y, c) => {
 };
 
 // Jigsaw outline around the origin with half width 1: two tabs and two blanks, like most pieces.
-const solid = (u, v) => {
+export const solid = (u, v) => {
   if (Math.hypot(u, v + 1.22) < 0.32 || Math.hypot(u, v - 1.22) < 0.32) return true;
   if (Math.hypot(u - 0.78, v) < 0.32 || Math.hypot(u + 0.78, v) < 0.32) return false;
   return Math.abs(u) < 1 && Math.abs(v) < 1;

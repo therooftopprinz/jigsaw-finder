@@ -1,4 +1,10 @@
 // The pieces of all photos: choosing them and editing their placements.
+function countPlaced() {
+  const placed = pieces.filter(p => p.pose).length;
+  count.hidden = !pieces.length;
+  count.textContent = (example ? 'Sample · ' : '') + placed + ' / ' + pieces.length + ' placed';
+  return placed;
+}
 function refresh() {
   sync();
   adjacency();
@@ -6,15 +12,13 @@ function refresh() {
   if (sheet()) threshold.value = sheet().separation;
   const p = pieces[current],
     v = p?.pose,
-    placed = pieces.filter(a => a.pose).length;
+    placed = countPlaced();
   match.disabled = busy > 0 || !reference || !pieces.length;
   addReference.hidden = !!reference && !example;
   addReference.className = 'primary ' + (reference ? 'corner' : 'empty');
   // The picture's shape decides how much height the reference gets.
   document.body.style.setProperty('--ratio', reference ? picture().width / picture().height : 1.5);
   noSets.hidden = sheets.length > 0;
-  count.hidden = !pieces.length;
-  count.textContent = (example ? 'Sample · ' : '') + placed + ' / ' + pieces.length + ' placed';
   statusText(
     !reference
       ? 'Add the finished picture'
