@@ -92,6 +92,13 @@ const steps = {
       const truth = shot.pieces.find(t => Math.hypot(t.px - p.px, t.py - p.py) < 25);
       assert.ok(Math.hypot(truth.x - p.x, truth.y - p.y) < 16, 'placed correctly');
     }
+    // Rotating the reference through the corner editor.
+    await page.locator('article:first-child button:has-text("Transform")').click();
+    await page.locator('button:has-text("90°")').click();
+    await page.locator('text=Apply transform').click();
+    await page.waitForFunction(() => photos[0].height > photos[0].width);
+    await settled(page);
+    assert.ok((await page.evaluate(() => pieces.filter(p => p.pose).length)) >= 7, 'still matches when rotated');
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits the phone');
     assert.deepEqual(page.errors, []);

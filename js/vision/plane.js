@@ -1,6 +1,6 @@
 // Find how a flat scene was tilted and undo it.
 (root => {
-  const { min, max, floor, ceil, hypot, abs, sqrt, round, cbrt } = Math;
+  const { min, max, floor, hypot, abs, sqrt, round, cbrt } = Math;
   const V = (root.Vision = root.Vision || {});
 
   // Phone main cameras: focal length in units of the longer image side.

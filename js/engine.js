@@ -5,7 +5,11 @@
   const size = Math.max(2, Math.min(navigator.deviceMemory <= 2 ? 4 : 16, cores));
   const pool = new Pool({ size, spawn: () => new Worker('js/worker.js'), inline: Vision.createOps() });
   let gpu = null;
-  const gpuReady = Matcher.create({ software: root.PIECEFINDER_SOFTWARE_GPU }).then(m => (gpu = m));
+  // Matching must not hang on a graphics driver that never answers.
+  const gpuReady = Promise.race([
+    Matcher.create({ software: root.PIECEFINDER_SOFTWARE_GPU }),
+    new Promise(r => setTimeout(r, 6000, null))
+  ]).then(m => (gpu = m));
 
   const Engine = {
     pool,

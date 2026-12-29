@@ -7,7 +7,6 @@
       this.jobs = new Map();
       this.next = 1;
       this.inline = inline;
-      this.kept = null;
       this.threads = [];
       try {
         for (let i = 0; i < size; i++) this.threads.push(this.start(spawn()));
@@ -25,11 +24,12 @@
     }
 
     start(worker) {
-      const thread = { worker, job: null, inbox: [] };
+      const thread = { worker, job: null, inbox: [], answered: false };
       worker.onmessage = ({ data: { id, result, error } }) => {
         const job = this.jobs.get(id);
         this.jobs.delete(id);
         thread.job = null;
+        thread.answered = true;
         if (job) error ? job.reject(Error(error)) : job.resolve(result);
         this.pump();
       };
@@ -43,7 +43,8 @@
           this.jobs.delete(job.id);
           if (job.own) job.resolve(true);
           else if (job.retried) job.reject(Error('Worker failed'));
-          else this.queue.unshift({ ...job, retried: true });
+          // A thread that never answered failed to load, which says nothing about the job.
+          else this.queue.unshift({ ...job, retried: thread.answered });
         }
         this.pump();
       };

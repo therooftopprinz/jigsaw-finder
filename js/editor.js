@@ -94,7 +94,7 @@ function full() {
   showQuad();
 }
 function turn() {
-  quad = orderedCorners(quad) || quad;
+  quad = Vision.orderedCorners(quad) || quad;
   quad.unshift(quad.pop());
   if (+ratio.value) ratio.value = 1 / ratio.value;
   showQuad();

@@ -2,7 +2,7 @@
 // Descriptor matches only propose positions. Each proposal is then checked by comparing the colors
 // of the whole piece with the reference underneath, which decides whether to accept it.
 (root => {
-  const { min, max, floor, ceil, hypot, sqrt, cos, sin, abs, log, PI } = Math;
+  const { min, max, floor, hypot, sqrt, cos, sin, abs, log, PI } = Math;
   const CELL = 3; // reference pixels per comparison cell
   const V = (root.Vision = root.Vision || {});
 

@@ -94,3 +94,17 @@ test('runs without workers when the browser forbids them', async () => {
   assert.equal(pool.threaded, false);
   assert.equal(await pool.run('ping'), true);
 });
+
+test('falls back to the page when no worker script loads', async () => {
+  const pool = new Pool({
+    size: 4,
+    inline: V.createOps(),
+    spawn: () => {
+      const worker = { postMessage: () => setTimeout(() => worker.onerror(Error('404'))), terminate() {} };
+      return worker;
+    }
+  });
+  const results = await Promise.all(tiles.map(t => pool.run('tile', t)));
+  assert.equal(pool.threaded, false);
+  for (const r of results) assert.ok(r.n > 50);
+});

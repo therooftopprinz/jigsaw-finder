@@ -99,3 +99,50 @@ test('recovers the corners and true proportions of a photographed picture', () =
   const flat = V.rectify(im, q, V.aspect(im, q));
   assert.ok(Math.abs(flat.width / flat.height - 4 / 3) < 0.02);
 });
+
+test('levels and crops to a rectangular mat', () => {
+  const flat = photo(reference, { half: 40 }).im;
+  const w = 900,
+    h = 900;
+  // The wooden scene acts as the mat, seen in perspective on a white table.
+  const q = [
+    { x: 190, y: 130 },
+    { x: 710, y: 130 },
+    { x: 820, y: 780 },
+    { x: 80, y: 780 }
+  ];
+  const n = V.normalFromQuad({ width: w, height: h }, q);
+  assert.ok(n[2] > 0.6 && n[2] < 0.99, 'a real tilt');
+  const data = new Uint8ClampedArray(w * h * 4).fill(250);
+  // Solve the homography for the position on the mat seen by each pixel.
+  const [a, b, c, d] = q;
+  const X = b.x - c.x,
+    Y = b.y - c.y,
+    U = d.x - c.x,
+    S = d.y - c.y,
+    A = a.x - b.x + c.x - d.x,
+    B = a.y - b.y + c.y - d.y;
+  const G = (A * S - B * U) / (X * S - Y * U),
+    J = (X * B - Y * A) / (X * S - Y * U);
+  const m = [b.x * (1 + G) - a.x, d.x * (1 + J) - a.x, a.x, b.y * (1 + G) - a.y, d.y * (1 + J) - a.y, a.y, G, J, 1];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const p = m[0] - x * m[6],
+        r = m[1] - x * m[7],
+        s = m[3] - y * m[6],
+        t = m[4] - y * m[7],
+        e = x - m[2],
+        f = y - m[5];
+      const det = p * t - r * s,
+        u = (e * t - r * f) / det,
+        v = (p * f - e * s) / det;
+      if (u < 0 || v < 0 || u >= 1 || v >= 1) continue;
+      const i = (Math.floor(v * flat.height) * flat.width + Math.floor(u * flat.width)) * 4;
+      data.set(flat.data.subarray(i, i + 4), (y * w + x) * 4);
+    }
+  const im = { width: w, height: h, data };
+  const view = V.straighten(im, 29);
+  assert.equal(view.how, 'mat');
+  view.quad.forEach((p, i) => assert.ok(Math.hypot(p.x - q[i].x, p.y - q[i].y) < 8));
+  assert.equal(V.segment(V.rectify(im, view.quad, view.ratio), 29).length, 9);
+});
