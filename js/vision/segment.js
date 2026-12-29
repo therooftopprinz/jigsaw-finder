@@ -122,45 +122,263 @@
     return rows.flatMap(row => row.sort((a, b) => a.x + a.r - b.x - b.r));
   }
 
-  // Returns {x, y, r, b, area, data} per piece: bounds plus RGBA pixels cut to its outline.
-  function segment(im, separation, limit = 120) {
+  // Blur a small grid of values, leaving out what lies beyond its edges.
+  const KERNEL = [1, 0.8825, 0.6065, 0.3247, 0.1353]; // two cells of standard deviation
+  function blur(src, w, h) {
+    let from = src;
+    for (const [step, lines, across, count] of [
+      [1, h, w, w],
+      [w, w, 1, h]
+    ]) {
+      const out = new Float32Array(src.length);
+      for (let l = 0; l < lines; l++)
+        for (let i = 0; i < count; i++) {
+          let sum = 0,
+            weight = 0;
+          for (let d = max(-4, -i); d <= 4 && i + d < count; d++) {
+            const k = KERNEL[d < 0 ? -d : d];
+            sum += k * from[l * across + (i + d) * step];
+            weight += k;
+          }
+          out[l * across + i * step] = sum / weight;
+        }
+      from = out;
+    }
+    return from;
+  }
+
+  // Cholesky factor of a covariance. distance() uses it to measure in standard deviations.
+  function whiten(C) {
+    const n = C.length;
+    const G = C.map(r => r.slice());
+    for (let i = 0; i < n; i++)
+      for (let j = 0; j <= i; j++) {
+        let v = C[i][j];
+        for (let k = 0; k < j; k++) v -= G[i][k] * G[j][k];
+        G[i][j] = i === j ? sqrt(max(v, 1e-9)) : v / G[j][j];
+      }
+    return G;
+  }
+  // Squared distance for a factor from whiten().
+  function distance(G, d) {
+    let sum = 0;
+    for (let i = 0; i < d.length; i++) {
+      for (let k = 0; k < i; k++) d[i] -= G[i][k] * d[k];
+      d[i] /= G[i][i];
+      sum += d[i] * d[i];
+    }
+    return sum;
+  }
+
+  // Which pixels are not the surface. Single pixels do not tell: pale fur on a gray table has plenty of
+  // table-colored ones. The average color and the texture around a pixel do, measured against how much
+  // both vary over the surface itself.
+  function stand(im, separation) {
     const { width: w, height: h, data } = im;
     const N = w * h;
-    const { fit, spread: C } = surface(im);
-    // Inverse of separation^2 + (4.5 deviations)^2, as an ellipsoid in color space.
-    const e = C.map((row, i) => row.map((v, j) => v * 20 + (i === j ? separation ** 2 : 0)));
-    const m = [
-      e[1][1] * e[2][2] - e[1][2] ** 2,
-      e[0][2] * e[1][2] - e[0][1] * e[2][2],
-      e[0][1] * e[1][2] - e[0][2] * e[1][1],
-      e[0][0] * e[2][2] - e[0][2] ** 2,
-      e[0][1] * e[0][2] - e[0][0] * e[1][2],
-      e[0][0] * e[1][1] - e[0][1] ** 2
-    ];
-    const lim = e[0][0] * m[0] + e[0][1] * m[1] + e[0][2] * m[2];
-    let solid = new Uint8Array(N);
-    const tx = Array.from({ length: w }, (_, x) => (2 * x) / w - 1);
+    const { fit, spread } = surface(im);
+    // Colors the surface can have: its own variation, which for wood grain or fabric runs along a few
+    // colors, plus the separation asked for.
+    const q = whiten(spread.map((row, i) => row.map((v, j) => v * 20 + (i === j ? separation ** 2 : 0))));
+    const [q0, q1, q2, q3, q4, q5] = [q[0][0], q[1][0], q[1][1], q[2][0], q[2][1], q[2][2]];
+    const colored = (r, g, b) => {
+      const d0 = r / q0;
+      const d1 = (g - q1 * d0) / q2;
+      const d2 = (b - q3 * d0 - q4 * d1) / q5;
+      return d0 * d0 + d1 * d1 + d2 * d2 < 1;
+    };
+    const strict = sqrt(separation / 29);
+    // Lightness, red against green and blue against yellow, relative to the surface at that spot.
+    const parts = [0, 1, 2].map(() => new Float32Array(N));
+    const [L, A, B] = parts;
+    const K = max(1, round(max(w, h) * 0.002)); // pixels per grid cell
+    const gw = Math.ceil(w / K);
+    const gh = Math.ceil(h / K);
+    const cells = Array.from({ length: 6 }, () => new Float32Array(gw * gh)); // L, A, B, L^2, table-like, count
     for (let y = 0, i = 0; y < h; y++) {
       const v = (2 * y) / h - 1;
-      const row = [0, 1, 2].map(c => [
+      const [[r0, r1, r2], [g0, g1, g2], [b0, b1, b2]] = [0, 1, 2].map(c => [
         fit[0][c] + fit[2][c] * v + fit[5][c] * v * v,
         fit[1][c] + fit[4][c] * v,
         fit[3][c]
       ]);
-      const [[r0, r1, r2], [g0, g1, g2], [b0, b1, b2]] = row;
+      const line = floor(y / K) * gw;
       for (let x = 0; x < w; x++, i++) {
-        const u = tx[x];
-        const j = i * 4;
-        const dr = data[j] - (r0 + (r1 + r2 * u) * u);
-        const dg = data[j + 1] - (g0 + (g1 + g2 * u) * u);
-        const db = data[j + 2] - (b0 + (b1 + b2 * u) * u);
-        if (
-          m[0] * dr * dr + m[3] * dg * dg + m[5] * db * db + 2 * (m[1] * dr * dg + m[2] * dr * db + m[4] * dg * db) >
-          lim
-        )
-          solid[i] = 1;
+        const u = (2 * x) / w - 1;
+        const r = data[i * 4] - (r0 + (r1 + r2 * u) * u);
+        const g = data[i * 4 + 1] - (g0 + (g1 + g2 * u) * u);
+        const b = data[i * 4 + 2] - (b0 + (b1 + b2 * u) * u);
+        const l = (L[i] = (r + g + b) / 3);
+        const a = (A[i] = r - g);
+        const c = (B[i] = b - (r + g) / 2);
+        const t = line + floor(x / K);
+        cells[0][t] += l;
+        cells[1][t] += a;
+        cells[2][t] += c;
+        cells[3][t] += l * l;
+        if (colored(r, g, b)) cells[4][t]++;
+        cells[5][t]++;
       }
     }
+    const M = gw * gh;
+    for (let t = 0; t < M; t++) for (let c = 0; c < 5; c++) cells[c][t] /= cells[5][t];
+    const [l, a, b, square, like] = cells.slice(0, 5).map(c => blur(c, gw, gh));
+    const texture = square.map((v, t) => Math.log(sqrt(max(0, v - l[t] * l[t])) + 1));
+    const F = [l, a, b, texture];
+    // Learn the surface from everything that has its colors, then narrow down to what agrees.
+    const floors = [2.5, 1.2, 1.2, 0.12];
+    let table = like.map(v => (v > 0.9 ? 1 : 0));
+    if (table.reduce((n, v) => n + v, 0) < M * 0.03) table = like.map(v => (v > 0.6 ? 1 : 0));
+    const far = new Float32Array(M);
+    const d = [0, 0, 0, 0];
+    for (let pass = 0; pass < 5; pass++) {
+      let n = 0;
+      const mean = [0, 0, 0, 0];
+      const C = mean.map(() => [0, 0, 0, 0]);
+      for (let t = 0; t < M; t++) if (table[t]) (n++, F.forEach((f, c) => (mean[c] += f[t])));
+      if (!n) break;
+      for (let c = 0; c < 4; c++) mean[c] /= n;
+      for (let t = 0; t < M; t++) {
+        if (!table[t]) continue;
+        for (let c = 0; c < 4; c++) d[c] = F[c][t] - mean[c];
+        for (let i = 0; i < 4; i++) for (let j = 0; j <= i; j++) C[i][j] += d[i] * d[j];
+      }
+      for (let i = 0; i < 4; i++) for (let j = 0; j <= i; j++) C[i][j] = C[i][j] / n + (i === j ? floors[i] ** 2 : 0);
+      const G = whiten(C);
+      for (let t = 0; t < M; t++) {
+        for (let c = 0; c < 4; c++) d[c] = F[c][t] - mean[c];
+        far[t] = sqrt(distance(G, d));
+        table[t] = far[t] < 4 ? 1 : 0;
+      }
+    }
+    // Doubtful cells count when certain ones surround them: the palest patches of a piece. In the gap
+    // between two pieces there are certain cells on two sides only.
+    const level = LEVEL * strict;
+    const doubtful = [];
+    for (let t = 0; t < M; t++) if (far[t] <= level && far[t] > level * DOUBT) doubtful.push(t);
+    const inside = doubtful.filter(t => {
+      const x = t % gw;
+      const y = (t - x) / gw;
+      let sides = 0;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++)
+          for (let k = 1; (dx || dy) && k <= REACH; k++) {
+            const u = x + dx * k;
+            const v = y + dy * k;
+            if (u < 0 || v < 0 || u >= gw || v >= gh) break;
+            if (far[v * gw + u] > level) {
+              sides++;
+              break;
+            }
+          }
+      return sides >= 6;
+    });
+    for (const t of inside) far[t] = level * 1.01;
+    // Back to full size.
+    const solid = new Uint8Array(N);
+    for (let y = 0, i = 0; y < h; y++) {
+      const v = min(gh - 1, max(0, (y + 0.5) / K - 0.5));
+      const y0 = min(gh - 2, floor(v)) * gw;
+      const fy = v - y0 / gw;
+      for (let x = 0; x < w; x++, i++) {
+        const u = min(gw - 1, max(0, (x + 0.5) / K - 0.5));
+        const x0 = min(gw - 2, floor(u));
+        const fx = u - x0;
+        const t = y0 + x0;
+        const value =
+          (far[t] * (1 - fx) + far[t + 1] * fx) * (1 - fy) + (far[t + gw] * (1 - fx) + far[t + gw + 1] * fx) * fy;
+        if (value > level) solid[i] = 1;
+      }
+    }
+    peel(solid, parts, w, h, K, strict, i => {
+      const a = A[i],
+        c = B[i];
+      // Back from lightness and color differences to red, green and blue.
+      const b = L[i] + (c * 2) / 3;
+      const g = (L[i] * 3 - b - a) / 2;
+      return colored(g + a, g, b);
+    });
+    return solid;
+  }
+  const LEVEL = 5; // standard deviations
+  const DOUBT = 0.62;
+  const REACH = 14; // cells
+
+  // The blur makes regions reach past the true outline. Take off surface-colored pixels from the outside in.
+  function peel(solid, parts, w, h, K, strict, alike) {
+    const N = w * h;
+    // Smoothed a little, against camera noise.
+    const d = [0, 0, 0];
+    const look = i => {
+      const x = i % w;
+      const l = x ? i - 1 : i,
+        r = x < w - 1 ? i + 1 : i,
+        u = i >= w ? i - w : i,
+        b = i < N - w ? i + w : i;
+      for (let c = 0; c < 3; c++) {
+        const p = parts[c];
+        d[c] = (p[i] * 2 + p[l] + p[r] + p[u] + p[b]) / 6 - mean[c];
+      }
+    };
+    const mean = [0, 0, 0];
+    const C = mean.map(() => [0, 0, 0]);
+    let n = 0;
+    for (let i = 0; i < N; i += 7) if (!solid[i]) (n++, parts.forEach((p, c) => (mean[c] += p[i])));
+    if (!n) return;
+    for (let c = 0; c < 3; c++) mean[c] /= n;
+    for (let i = 0; i < N; i += 7) {
+      if (solid[i]) continue;
+      look(i);
+      for (let a = 0; a < 3; a++) for (let b = 0; b <= a; b++) C[a][b] += d[a] * d[b];
+    }
+    for (let a = 0; a < 3; a++) for (let b = 0; b <= a; b++) C[a][b] = C[a][b] / n + (a === b ? (a ? 2 : 4) : 0);
+    const G = whiten(C);
+    const limit = (3.2 * strict) ** 2;
+    // Take off matching pixels, at most `depth` deep.
+    const strip = (depth, matches) => {
+      let rim = [];
+      for (let i = 0; i < N; i++) {
+        if (!solid[i]) continue;
+        const x = i % w;
+        if (
+          (x && !solid[i - 1]) ||
+          (x < w - 1 && !solid[i + 1]) ||
+          (i >= w && !solid[i - w]) ||
+          (i < N - w && !solid[i + w])
+        )
+          rim.push(i);
+      }
+      // 2 marks pixels already looked at.
+      for (const i of rim) solid[i] = 2;
+      for (let step = 0; step < depth && rim.length; step++) {
+        const next = [];
+        for (const i of rim) {
+          if (!matches(i)) continue;
+          solid[i] = 0;
+          const x = i % w;
+          for (const j of [x ? i - 1 : i, x < w - 1 ? i + 1 : i, i >= w ? i - w : i, i < N - w ? i + w : i])
+            if (solid[j] === 1) {
+              solid[j] = 2;
+              next.push(j);
+            }
+        }
+        rim = next;
+      }
+      for (let i = 0; i < N; i++) if (solid[i]) solid[i] = 1;
+    };
+    strip(K * 6, i => {
+      look(i);
+      return distance(G, d) < limit;
+    });
+    // The last few pixels are a blend of surface and piece, where plain color decides best.
+    strip(round(K * 1.5), alike);
+  }
+
+  // Returns {x, y, r, b, area, data} per piece: bounds plus RGBA pixels cut to its outline.
+  function segment(im, separation, limit = 120) {
+    const { width: w, height: h, data } = im;
+    const N = w * h;
+    const solid = stand(im, separation);
     const queue = new Int32Array(N);
     // Fill holes: anything the frame edge cannot reach belongs to a piece.
     let head = 0;
@@ -215,12 +433,11 @@
       }
       const W = o.r - o.x + 1;
       const H = o.b - o.y + 1;
-      // Pieces are chunky. Streaks and shadows are thin or fill little of their bounds.
       if (
         end < max(220, N * 0.0008) ||
         min(W, H) < 16 ||
-        max(W, H) > min(W, H) * 3.2 ||
-        end < W * H * 0.3 ||
+        max(W, H) > min(W, H) * 6 ||
+        end < W * H * 0.2 ||
         end > N * 0.6
       )
         continue;
@@ -233,10 +450,15 @@
       }
       found.push({ ...o, area: end, width: W, height: H, data: cut });
     }
-    // Pieces of one puzzle are similar in size. Much smaller blobs are crumbs or marks.
+    // Pieces of one puzzle are similar in size, though some may be joined already. Much smaller blobs are
+    // crumbs or marks, and what is long and thin without being several pieces is a streak or shadow.
     const sizes = found.map(p => p.area).sort((a, b) => b - a);
-    const least = max((sizes[min(1, sizes.length - 1)] || 0) * 0.2, sizes[limit - 1] || 0);
-    return readingOrder(found.filter(p => p.area >= least).slice(0, limit));
+    const real = sizes.filter(a => a > sizes[0] * 0.04);
+    const typical = real[real.length >> 1] || 0;
+    const least = max(typical * 0.25, sizes[limit - 1] || 0);
+    const chunky = p => max(p.width, p.height) < min(p.width, p.height) * 3.2 && p.area > p.width * p.height * 0.3;
+    const joined = p => p.area > typical * 1.8 && p.x > 0 && p.y > 0 && p.r < w - 1 && p.b < h - 1;
+    return readingOrder(found.filter(p => p.area >= least && (chunky(p) || joined(p))).slice(0, limit));
   }
 
   root.Vision = Object.assign(root.Vision || {}, { segment, surface, readingOrder });

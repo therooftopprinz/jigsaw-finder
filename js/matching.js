@@ -17,6 +17,7 @@ async function segment(s) {
       makePiece(s, toCanvas({ width, height, data }), { x, y, r, b })
     );
     s.ready = true;
+    s.detector = DETECTOR;
   } catch (e) {
     console.error(e);
     if (alive()) notice.textContent = 'Could not process image. Try a smaller crop.';

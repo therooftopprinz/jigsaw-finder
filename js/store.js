@@ -65,6 +65,7 @@ function describeWork() {
       name: s.name,
       corners: s.corners,
       separation: s.separation,
+      detector: s.detector,
       ready: s.ready,
       matched: s.matched,
       pieces: s.pieces.map(({ x, y, r, b, picture, pose, auto, edited }) => ({

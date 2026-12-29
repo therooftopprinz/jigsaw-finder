@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Vision as V, photo, picture } from './helpers.mjs';
+import { Vision as V, fur, laminate, photo, picture } from './helpers.mjs';
 
 const reference = picture();
 const degrees = (a, b) => (Math.acos(Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) * 180) / Math.PI;
@@ -13,7 +13,37 @@ test('finds every piece on grainy, unevenly lit wood and nothing else', () => {
   for (const p of pieces) assert.ok(nearest(found, p), `piece at ${p.px}, ${p.py}`);
 });
 
+test('finds whole pieces of pale fur on a patterned gray table', () => {
+  const { im, pieces } = photo(fur(), { table: laminate });
+  const found = V.segment(im, 29);
+  assert.equal(found.length, pieces.length);
+  const areas = found.map(p => p.area).sort((a, b) => a - b);
+  for (const p of pieces) assert.ok(nearest(found, p), `piece at ${p.px}, ${p.py}`);
+  assert.ok(areas[0] > 9847 * 0.85 && areas.at(-1) < 9847 * 1.15, 'outlines fit: ' + areas);
+});
+
+test('keeps single pieces next to large joined parts', () => {
+  const w = 900,
+    h = 800;
+  const data = new Uint8ClampedArray(w * h * 4).fill(255);
+  const parts = [
+    [60, 60, 400, 300],
+    [520, 60, 320, 330],
+    [80, 480, 90, 90],
+    [300, 480, 90, 90],
+    [560, 520, 90, 90]
+  ];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const on = parts.some(([a, b, c, d]) => x >= a && y >= b && x < a + c && y < b + d);
+      const v = on ? 60 + (((x * 7) ^ (y * 5)) % 60) : 190 + (((x * 13) ^ (y * 11)) % 9);
+      data.set([v, v * 0.9, v * 0.8], (y * w + x) * 4);
+    }
+  assert.equal(V.segment({ width: w, height: h, data }, 29).length, parts.length);
+});
+
 test('an empty table has no pieces', () => {
+  assert.equal(V.segment(photo(reference, { cols: 0, rows: 0, table: laminate }).im, 29).length, 0);
   assert.equal(V.segment(photo(reference, { cols: 0, rows: 0 }).im, 29).length, 0);
 });
 

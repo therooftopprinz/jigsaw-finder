@@ -52,11 +52,43 @@ const solid = (u, v) => {
   return Math.abs(u) < 1 && Math.abs(v) < 1;
 };
 
+const wood = (x, y, light) => {
+  const grain = Math.max(
+    0,
+    Math.sin((y + 0.18 * x + 14 * Math.sin(x / 170)) / 7.5) + 0.6 * Math.sin((y + 0.2 * x) / 23) - 1
+  );
+  return [176 - light - 35 * grain, 168 - light - 3 * grain, 158 - light + 25 * grain];
+};
+
+// A gray laminate table with a pattern of thin curly lines.
+export const laminate = (x, y, light) => {
+  const line = (a, b) => Math.max(0, 1 - Math.abs(Math.sin(a + 2.2 * Math.sin(b))) * 5);
+  const lines = Math.min(1, line(x / 9, y / 13) + line(y / 10, x / 12) + line((x + y) / 14, (x - y) / 17));
+  return [182 - light * 0.4 - 16 * lines, 180 - light * 0.4 - 14 * lines, 180 - light * 0.4 - 30 * lines];
+};
+
+// Close-up of pale fur: strands from white over tan to dark, many of them the color of the table.
+export function fur(w = 900, h = 660, seed = 3) {
+  const rand = random(seed);
+  const data = new Uint8ClampedArray(w * h * 4).fill(255);
+  const phase = Array.from({ length: 6 }, () => rand() * 6);
+  const strand = Array.from({ length: 4096 }, () => rand());
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const across = x + 18 * Math.sin(y / 60 + phase[0]) + 9 * Math.sin(y / 23 + phase[1]);
+      const t = strand[(Math.floor(across / 2) + 97 * Math.floor((y + strand[(across & 1023) + 7] * 60) / 60)) & 4095];
+      const band = Math.sin(y / 47 + phase[2] + Math.sin(x / 80 + phase[3]));
+      const v = band > 0.72 ? 60 + t * 70 : 150 + t * 75;
+      data.set([v * 1.12, v * 1.08, v * 1.2], (y * w + x) * 4);
+    }
+  return { width: w, height: h, data };
+}
+
 // A photo of cols x rows pieces. core: half a piece in reference pixels. half: on the table.
 // tilt: degrees the camera leans back. Returns the image and where every piece belongs.
 export function photo(
   reference,
-  { cols = 3, rows = 3, w = 800, h = 800, half = 50, core = 34, tilt = 0, seed = 5, mirror = false } = {}
+  { cols = 3, rows = 3, w = 800, h = 800, half = 50, core = 34, tilt = 0, seed = 5, mirror = false, table = wood } = {}
 ) {
   const rand = random(seed);
   const gap = half * 3.7;
@@ -103,15 +135,10 @@ export function photo(
             v = c * dy - s * dx;
           if (solid(u, v)) hit = [p.x + u * core, p.y + v * core];
         }
-        const grain = Math.max(
-          0,
-          Math.sin((gy + 0.18 * gx + 14 * Math.sin(gx / 170)) / 7.5) + 0.6 * Math.sin((gy + 0.2 * gx) / 23) - 1
-        );
-        const light = 46 * (y / h) ** 1.5;
-        const wood = [176 - light - 35 * grain, 168 - light - 3 * grain, 158 - light + 25 * grain];
+        const under = table(gx, gy, 46 * (y / h) ** 1.5);
         // Warm light, so colors differ from the reference as they do in real photos.
         for (let c = 0; c < 3; c++)
-          sum[c] += hit ? sample(reference, hit[0], hit[1], c) * [0.92, 0.88, 0.76][c] + 5 : wood[c];
+          sum[c] += hit ? sample(reference, hit[0], hit[1], c) * [0.92, 0.88, 0.76][c] + 5 : under[c];
       }
       const i = (y * w + x) * 4;
       for (let c = 0; c < 3; c++) data[i + c] = sum[c] / 4 + (rand() - 0.5) * 8;

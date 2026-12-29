@@ -26,7 +26,7 @@
 <dialog id=menu onclick="if(event.target===this||event.target.closest('button'))this.close()"><div>
 <h2>Reference</h2><div class=row><button onclick="pick(0)">Change picture</button><button onclick="edit(0)">Transform</button><button onclick="saveMap()">Save map</button></div>
 <label><input type=checkbox checked id=overlay onchange="paint()"> Show placed pieces</label>
-<h2>Set on show</h2><div class=row><button onclick="edit(1)">Transform</button><button id=box onclick="manualBox()">Select a missed piece</button></div>
+<h2>Set on show</h2><div class=row><button onclick="edit(1)">Transform</button><button onclick="changeSeparation()">Find pieces again</button><button id=box onclick="manualBox()">Select a missed piece</button></div>
 <label>Separation <input type=range min=8 max=140 value=29 id=threshold onchange="changeSeparation()"></label>
 <h2>Piecefinder</h2><div class=row><button id=match onclick="run()">Match again</button><button onclick="trySample()">Sample</button><button onclick="info.showModal()">Help</button><button id=installApp>Install app</button></div>
 <small><span id=engine></span> · Photos stay on this device</small>

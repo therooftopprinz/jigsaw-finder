@@ -4,9 +4,10 @@ let started = false;
   if (await restoreWork()) {
     boardView.fit();
     refresh();
-    // Finish whatever closing the app interrupted.
+    // Finish whatever closing the app interrupted, and look again at sets from an older version, unless
+    // that would lose placements made by hand.
     for (const s of sheets)
-      if (!s.ready) segment(s);
+      if (!s.ready || (s.detector !== DETECTOR && !s.pieces.some(p => p.edited))) segment(s);
       else if (!s.matched) matchSheet(s);
   } else demo();
   started = true;

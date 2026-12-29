@@ -64,6 +64,8 @@ const menu = async (page, item, nth = 0) => {
 };
 // Tap a piece in the photo of its set.
 const tap = async (page, name) => {
+  // The photo of a set that was not on show may still be loading.
+  await page.waitForFunction(() => sheet().flat.canvas && tray.width === sheet().flat.canvas.width);
   const at = await page.evaluate(name => {
     const p = sheet().pieces.find(p => nameOf(p) === name),
       b = tray.getBoundingClientRect();
@@ -285,6 +287,18 @@ const steps = {
     await page.waitForFunction(() => !pieces.some(p => p.edited));
     await settled(page);
     assert.notEqual(await angle(), 42);
+    // Sets found by an older version are looked at again, unless that would lose work done by hand.
+    await page.evaluate(() => {
+      for (const s of sheets) {
+        s.detector = 1;
+        s.pieces.pop();
+      }
+      sheets[1].pieces[0].edited = true;
+      return saveNow();
+    });
+    await page.reload();
+    await settled(page);
+    assert.deepEqual(await counts(), [4, 2]);
     // The sample replaces the work only after asking, and is not itself kept.
     await menu(page, 'Sample');
     await page.waitForFunction(() => example && pieces.length === 6);
