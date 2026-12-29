@@ -72,12 +72,21 @@ const steps = {
     };
     const files = [await png(reference, 60), await png(shot.im, 0)];
     assert.equal(await page.locator('#camera').getAttribute('capture'), 'environment');
-    // Without a camera, both ways to bring in a photo stay available.
-    await page.evaluate(() => (navigator.mediaDevices.getUserMedia = () => Promise.reject(Error('blocked'))));
-    await page.locator('button:has-text("Take photo")').click();
-    await page.locator('#cameraApp').waitFor();
-    assert.equal(await page.locator('#shutter').isVisible(), false);
-    await choose('#shoot button:has-text("Choose image")', files[1]);
+    // Coming back to a page that was closed behind the camera app.
+    await Promise.all([page.waitForEvent('filechooser'), page.locator('button:has-text("Take photo")').click()]);
+    await page.reload();
+    await settled(page);
+    assert.match(await page.locator('#notice').textContent(), /closed this page/);
+    await page.reload();
+    await settled(page);
+    assert.equal(await page.locator('#notice').textContent(), '', 'said only once');
+    // Both ways to bring in pieces.
+    await choose('button:has-text("Import")', files[1]);
+    await page.waitForFunction(() => pieces.length === 9 && !photos[0]);
+    await page.evaluate(() => demo());
+    await settled(page);
+    await choose('button:has-text("Take photo")', files[1]);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('photographing')), null);
     await page.waitForFunction(() => pieces.length === 9 && !photos[0]);
     await choose('article:first-child button:has-text("Photo")', files[0]);
     await page.waitForFunction(() => photos[0]);
@@ -107,51 +116,6 @@ const steps = {
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits the phone');
     assert.deepEqual(page.errors, []);
-    await context.close();
-  },
-
-  async 'the in-page camera brings the photo in'() {
-    const context = await browser.newContext({ viewport: { width: 412, height: 860 }, serviceWorkers: 'block' });
-    for (const stills of [true, false]) {
-      const page = await open(context);
-      const shot = photo(picture());
-      await page.evaluate(
-        ([w, h, raw, stills]) => {
-          const c = canvas(w, h);
-          const im = new ImageData(
-            Uint8ClampedArray.from(atob(raw), c => c.charCodeAt(0)),
-            w,
-            h
-          );
-          setInterval(() => ctx(c).putImageData(im, 0, 0), 50);
-          window.cameraStream = c.captureStream(20);
-          navigator.mediaDevices.getUserMedia = async () => window.cameraStream;
-          if (!stills) window.ImageCapture = undefined;
-          else
-            window.ImageCapture = class {
-              getPhotoCapabilities = async () => ({
-                imageWidth: { min: 1, max: 9000 },
-                imageHeight: { min: 1, max: 9000 }
-              });
-              takePhoto = () => ((window.stillTaken = true), new Promise(r => c.toBlob(r)));
-            };
-        },
-        [shot.im.width, shot.im.height, Buffer.from(shot.im.data).toString('base64'), stills]
-      );
-      await page.locator('button:has-text("Take photo")').click();
-      await page.locator('#shutter:enabled').waitFor();
-      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', '-camera.png') });
-      await page.locator('#shutter').click();
-      await page.waitForFunction(() => !example && pieces.length === 9);
-      assert.equal(!!(await page.evaluate(() => window.stillTaken)), stills);
-      assert.equal(await page.locator('#shoot').evaluate(d => d.open), false);
-      assert.ok(
-        await page.evaluate(() => window.cameraStream.getTracks().every(t => t.readyState === 'ended')),
-        'camera off'
-      );
-      assert.deepEqual(page.errors, []);
-      await page.close();
-    }
     await context.close();
   },
 
