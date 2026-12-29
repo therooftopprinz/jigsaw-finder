@@ -59,13 +59,35 @@ function run() {
 async function matchSheet(s) {
   const job = (s.job = {});
   s.matched = false;
-  if (!(await place(s.pieces.slice(), () => s.job === job && sheets.includes(s)))) return;
+  const alive = () => s.job === job && sheets.includes(s);
+  // Measuring the camera angle once is enough, and a view chosen by hand stays.
+  const measure = !s.aligned && !example && (links => align(s, links, alive).catch(e => console.error(e)));
+  if (!(await place(s.pieces.slice(), alive, measure || undefined))) return;
   s.matched = true;
   save();
 }
+// Parts that surely match show how the photo was tilted. If it is not level yet, start over with a
+// better view.
+async function align(s, links, alive) {
+  if (s.pieces.some(p => p.edited)) return;
+  const parts = s.pieces.map(({ x, y, r, b }, i) => ({
+    box: { x, y, r, b },
+    links: links[i]?.map((v, j) => v + [x, y, 0, 0][j % 4])
+  }));
+  const [raw, flat] = await Promise.all([pixels(s.raw), pixels(s.flat)]),
+    size = c => ({ width: c.width, height: c.height }),
+    view = await Engine.run('align', { view: { raw: size(raw), corners: s.corners, flat: size(flat) }, parts }, alive);
+  if (!view || !alive()) return;
+  const im = await Engine.run('rectify', { im: data(await pixels(s.raw)), quad: view.quad, ratio: view.ratio }, alive);
+  if (!im || !alive() || s.pieces.some(p => p.edited)) return;
+  Object.assign(s, { flat: keep(toCanvas(im)), corners: view.quad, aligned: true });
+  notice.textContent =
+    'Perspective of set ' + s.name + ' corrected from the parts that match. Use Transform to adjust.';
+  segment(s);
+}
 // Match some pieces of one photo. Photos run side by side and share the threads.
 let progress = { done: 0, total: 0 };
-async function place(list, wanted) {
+async function place(list, wanted, onSure) {
   const ref = reference,
     alive = () => reference === ref && wanted();
   if (!ref || !list.length) return false;
@@ -99,8 +121,11 @@ async function place(list, wanted) {
           paint();
         });
       },
-      alive,
-      count => statusText('Looking closer at ' + count + (count === 1 ? ' piece…' : ' pieces…'))
+      {
+        alive,
+        onSure,
+        onCloser: count => statusText('Looking closer at ' + count + (count === 1 ? ' piece…' : ' pieces…'))
+      }
     );
     ok = alive();
   } catch (e) {

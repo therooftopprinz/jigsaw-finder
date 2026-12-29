@@ -224,7 +224,7 @@ async function apply() {
     const c = toCanvas(flat);
     if (!i) useReference(c, raw, q);
     else if (sheets.includes(s)) {
-      Object.assign(s, { flat: keep(c), corners: q });
+      Object.assign(s, { flat: keep(c), corners: q, aligned: true });
       segment(s);
     }
   } catch (e) {

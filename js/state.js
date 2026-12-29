@@ -15,10 +15,11 @@ const toCanvas = im => {
 };
 const separation = () => +threshold.value;
 // Raise this when detection improves, so that saved sets are looked at again.
-const DETECTOR = 4;
+const DETECTOR = 5;
 
 // The work area. reference is {flat, raw, corners}. Every photo of loose pieces is a sheet:
-// {name, flat, raw, corners, separation, pieces, ready, matched}, a set with its own letter. Pictures are described in store.js.
+// {name, flat, raw, corners, aligned, separation, pieces, ready, matched}, a set with its own letter.
+// aligned: the view was measured or chosen by hand. Pictures are described in store.js.
 // pieces lists the pieces of all sets. current is the chosen one, or -1.
 let reference = null,
   sheets = [],

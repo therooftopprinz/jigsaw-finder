@@ -64,6 +64,7 @@ function describeWork() {
       raw: s.raw.id,
       name: s.name,
       corners: s.corners,
+      aligned: s.aligned,
       separation: s.separation,
       detector: s.detector,
       ready: s.ready,

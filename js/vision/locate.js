@@ -2,7 +2,7 @@
 // Descriptor matches only propose positions. Each proposal is then checked by comparing the colors
 // of the whole piece with the reference underneath, which decides whether to accept it.
 (root => {
-  const { min, max, floor, hypot, sqrt, cos, sin, abs, log, PI } = Math;
+  const { min, max, floor, ceil, hypot, sqrt, cos, sin, atan2, abs, log, PI } = Math;
   const CELL = 3; // reference pixels per comparison cell
   const V = (root.Vision = root.Vision || {});
 
@@ -243,20 +243,17 @@
       list.push({ x, y, s, a, share, px, py, qx, qy, ratio: pairs[i * 3 + 1] / max(1e-9, pairs[i * 3 + 2]) });
     }
     list.sort((a, b) => a.ratio - b.ratio);
-    const agree = (h, near) => {
+    const fits = (h, m, near) => {
+      if (cos(m.a - h.a) <= 0.8 || abs(log(m.s / h.s)) >= 0.45) return false;
       const co = cos(h.a) * h.s;
       const si = sin(h.a) * h.s;
+      const x = h.x + co * (m.px - W / 2) - si * (m.py - H / 2) - m.qx;
+      const y = h.y + si * (m.px - W / 2) + co * (m.py - H / 2) - m.qy;
+      return hypot(x, y) < near;
+    };
+    const agree = (h, near) => {
       let n = 0;
-      for (const m of list)
-        if (
-          cos(m.a - h.a) > 0.8 &&
-          abs(log(m.s / h.s)) < 0.45 &&
-          hypot(
-            h.x + co * (m.px - W / 2) - si * (m.py - H / 2) - m.qx,
-            h.y + si * (m.px - W / 2) + co * (m.py - H / 2) - m.qy
-          ) < near
-        )
-          n++;
+      for (const m of list) if (fits(h, m, near)) n++;
       return n;
     };
     const near = max(4, sqrt(area) * 0.06);
@@ -273,17 +270,70 @@
       if (kept.length < 10 && !kept.some(k => hypot(k.x - h.x, k.y - h.y) < 4 && abs(wrap(k.a - h.a)) < 0.1))
         kept.push(h);
     let best = null;
-    for (const h of kept) {
-      const p = refine(piece, thumb, { x: h.x, y: h.y, s: h.s, a: h.a }, similarity(piece, thumb, h));
-      p.n = agree(p, max(3, near * p.s));
+    const weigh = p => {
+      const reach = max(3, near * p.s);
+      const links = list.filter(m => fits(p, m, reach));
+      p.n = links.length;
       p.share = (area * p.s * p.s) / (thumb.width * thumb.height);
-      p.rank = p.score + 0.03 * min(5, p.n);
+      if (p.n >= PARTIAL) p.part = section(im, p, links, near * 1.5, thumb);
+      p.rank = max(p.score, p.part || 0) + 0.03 * min(5, p.n);
       if (!best || p.rank > best.rank) best = p;
+    };
+    for (const h of kept) {
+      weigh(refine(piece, thumb, { x: h.x, y: h.y, s: h.s, a: h.a }, similarity(piece, thumb, h)));
+      // The colors of the whole would pull a partial match out of place. Go by its features instead.
+      if (h.n < PARTIAL) continue;
+      const tied = through(
+        list.filter(m => fits(h, m, max(3, near * h.s))),
+        W / 2,
+        H / 2
+      );
+      weigh({ ...tied, score: similarity(piece, thumb, tied) });
     }
+    if (!best) return null;
+    // Links between piece and reference, as x, y, x, y. Looser than above: a tilted photo bends them.
+    const links = list.filter(m => fits(best, m, 3 * max(3, near * best.s)));
+    best.links = Float32Array.from(links.flatMap(m => [m.px, m.py, m.qx, m.qy]));
     return best;
   }
 
+  // The pose that brings linked points together best. cx, cy: center of the piece.
+  function through(links, cx, cy) {
+    const mean = key => links.reduce((sum, m) => sum + m[key], 0) / links.length;
+    const [px, py, qx, qy] = ['px', 'py', 'qx', 'qy'].map(mean);
+    let [c, s, all] = [0, 0, 1e-9];
+    for (const m of links) {
+      const [x, y, u, v] = [m.px - px, m.py - py, m.qx - qx, m.qy - qy];
+      c += x * u + y * v;
+      s += x * v - y * u;
+      all += x * x + y * y;
+    }
+    ((c /= all), (s /= all));
+    return {
+      x: qx + c * (cx - px) - s * (cy - py),
+      y: qy + s * (cx - px) + c * (cy - py),
+      s: hypot(c, s),
+      a: atan2(s, c)
+    };
+  }
+
+  // Similarity of only that section of a joined part where features agree. The rest may be another part
+  // that touches it, or be put together wrong.
+  function section({ width, height, data: all }, pose, links, reach, thumb) {
+    const data = new Uint8ClampedArray(all.length);
+    for (const { px, py } of links)
+      for (let y = max(0, ceil(py - reach)); y < min(height, py + reach); y++) {
+        const half = sqrt(max(0, reach * reach - (y - py) ** 2));
+        const row = y * width;
+        const from = (row + max(0, ceil(px - half))) * 4;
+        const to = (row + min(width, ceil(px + half))) * 4;
+        if (to > from) data.set(all.subarray(from, to), from);
+      }
+    return similarity(sums({ width, height, data }), thumb, pose);
+  }
+
   const LARGE = 0.05; // of the picture
+  const PARTIAL = 12; // agreeing features that settle a section of a joined part
 
   // More agreeing features allow a looser color match. A single feature is only trusted when other
   // pieces in the shot confirm the scale: plain pieces with one straight edge fit in many places.
@@ -306,7 +356,7 @@
                 : p.n === 1 && known
                   ? 0.92
                   : 2;
-    return p.score >= need ? { x: p.x, y: p.y, s: p.s, a: p.a, n: p.n, score: p.score } : null;
+    return p.score >= need || p.part >= 0.62 ? { x: p.x, y: p.y, s: p.s, a: p.a, n: p.n, score: p.score } : null;
   }
 
   // Pieces lie on one surface, so confident placements reveal the scale of the whole shot.

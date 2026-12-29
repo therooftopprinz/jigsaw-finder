@@ -54,8 +54,9 @@
     },
 
     // Place all pieces of one photo. onPose(index, pose or null) fires as results come in, and
-    // onCloser(count) when some pieces need a closer look.
-    async place(images, onPose, alive = () => true, onCloser = () => {}) {
+    // onCloser(count) when some pieces need a closer look. onSure(links) gets the points that tie the
+    // confident ones to the reference, per image, and may end the job by replacing the photo.
+    async place(images, onPose, { alive = () => true, onCloser = () => {}, onSure } = {}) {
       const look = async (im, options) => {
         const f = await pool.run('features', { im, ...options }, alive);
         const pairs = f && (await Engine.nearest(f.features, alive));
@@ -72,6 +73,7 @@
           return result;
         })
       );
+      if (alive()) await onSure?.(work.map(w => (w?.pose ? w.found.links : null)));
       if (!alive()) return;
       // Pieces of one photo share one scale. Knowing it makes the rest far easier to place.
       const size = im => Math.sqrt(im.width * im.height);

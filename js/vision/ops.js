@@ -10,6 +10,7 @@
     const search = (im, features, pairs, k, scale) => {
       const p = V.pose(im, features, reference.features, pairs, reference.thumb, scale ? scale / k : 0);
       if (!p) return null;
+      for (let i = 0; i < p.links.length; i++) if (i % 4 < 2) p.links[i] /= k;
       // How well do the details fit there?
       const exact = reference.fine && V.checker(V.sums(im), reference, p.s)(p);
       return { ...p, s: p.s * k, fine: exact ? exact.fine : 0, exact: exact && { ...exact, s: exact.s * k } };
@@ -32,6 +33,7 @@
           view.how === 'none' && Math.max(im.width, im.height) <= 1900 ? im : V.rectify(im, view.quad, view.ratio);
         return { ...view, image };
       },
+      align: ({ view, parts }) => V.align(view, parts),
       segment: ({ im, separation }) => V.segment(im, separation),
       features({ im, closer }) {
         const small = V.reduce(im, closer ? CLOSER : DETAIL);

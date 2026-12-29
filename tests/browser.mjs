@@ -310,6 +310,31 @@ const steps = {
     await context.close();
   },
 
+  async 'levels a photo by the pieces that match'() {
+    const context = await browser.newContext({ viewport: { width: 412, height: 860 } });
+    const page = await open(context);
+    const reference = picture();
+    // Too few pieces to tell the tilt from their sizes.
+    const shot = photo(reference, { tilt: 24, cols: 2, rows: 3, half: 62, core: 60, w: 900, h: 1100 });
+    await choose(page, 'button:has-text("Import")', await png(page, shot.im, 0));
+    await page.waitForFunction(() => !example && !reference && sheets[0]?.ready);
+    await choose(page, '#addReference', await png(page, reference, 60));
+    await page.waitForFunction(() => sheets.length === 1 && sheets[0].matched, null, { timeout: 90000 });
+    const result = await page.evaluate(() => {
+      const s = sheet();
+      const n = Vision.normalFromQuad({ width: 900, height: 1100 }, s.corners);
+      return {
+        tilt: (Math.acos(n[2]) * 180) / Math.PI,
+        aligned: s.aligned,
+        placed: s.pieces.filter(p => p.pose).length
+      };
+    });
+    assert.ok(result.aligned && Math.abs(result.tilt - 24) < 5, JSON.stringify(result));
+    assert.equal(result.placed, 6);
+    assert.match(await page.locator('#notice').textContent(), /corrected from the parts that match/);
+    assert.deepEqual(page.errors, []);
+    await context.close();
+  },
   async 'both views zoom by pinch, double tap and wheel'() {
     const context = await browser.newContext({
       viewport: { width: 412, height: 860 },

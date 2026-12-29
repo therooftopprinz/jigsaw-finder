@@ -233,6 +233,25 @@
     return a > 0.1 && a < 10 ? a : 0;
   }
 
+  // From a square to the four corners: at(u, v) with both between 0 and 1.
+  function projection([a, b, c, d]) {
+    const X = b.x - c.x,
+      Y = b.y - c.y,
+      U = d.x - c.x,
+      S = d.y - c.y;
+    const A = a.x - b.x + c.x - d.x,
+      B = a.y - b.y + c.y - d.y;
+    const G = (A * S - B * U) / (X * S - Y * U),
+      J = (X * B - Y * A) / (X * S - Y * U);
+    const at = (u, v) => {
+      const z = 1 + G * u + J * v;
+      const f = (u * (1 + G)) / z,
+        g = (v * (1 + J)) / z;
+      return { x: a.x + f * (b.x - a.x) + g * (d.x - a.x), y: a.y + f * (b.y - a.y) + g * (d.y - a.y) };
+    };
+    return { G, J, at };
+  }
+
   function rectify(im, q, ratio, longest = 1900) {
     const [a, b, c, d] = q;
     const W = (length(a, b) + length(c, d)) / 2;
@@ -242,14 +261,7 @@
     const w = round(L * min(1, R));
     const h = round(L * min(1, 1 / R));
     if (!(min(w, h) >= 20)) return null;
-    const X = b.x - c.x,
-      Y = b.y - c.y,
-      U = d.x - c.x,
-      S = d.y - c.y;
-    const A = a.x - b.x + c.x - d.x,
-      B = a.y - b.y + c.y - d.y;
-    const G = (A * S - B * U) / (X * S - Y * U),
-      J = (X * B - Y * A) / (X * S - Y * U);
+    const { G, J } = projection(q);
     const src = im.data;
     const out = new Uint8ClampedArray(w * h * 4);
     for (let y = 0, t = 0; y < h; y++)
@@ -272,6 +284,134 @@
     return { width: w, height: h, data: out };
   }
 
+  const box = p => [
+    { x: p.x, y: p.y },
+    { x: p.r, y: p.y },
+    { x: p.r, y: p.b },
+    { x: p.x, y: p.b }
+  ];
+
+  // The level view of a plane that holds all points: its corners in the photo and width / height.
+  function facing(im, n, points) {
+    const view = level(im, n);
+    const at = points.map(view.to);
+    let x0 = min(...at.map(p => p.x));
+    let y0 = min(...at.map(p => p.y));
+    let x1 = max(...at.map(p => p.x));
+    let y1 = max(...at.map(p => p.y));
+    const pad = 0.04 * max(x1 - x0, y1 - y0);
+    ((x0 -= pad), (y0 -= pad), (x1 += pad), (y1 += pad));
+    return { quad: box({ x: x0, y: y0, r: x1, b: y1 }).map(view.from), ratio: (x1 - x0) / (y1 - y0) };
+  }
+
+  // The tilt of a photo as measured by parts whose place in the reference is known. Seen level, all
+  // of them have the same scale and the exact shape they have there. Joined parts say the most.
+  // view: {raw: size of the photo, corners, flat: size of the view cut from it}.
+  // all: {box in the view, links} per piece. links: x, y in the view and x, y in the reference, and
+  // so on. Null for pieces that are not surely placed.
+  // Returns a better view {how, quad, ratio}, or null when the present one will do.
+  function align({ raw, corners: quad, flat }, all) {
+    const { at } = projection(quad);
+    const origin = p => at(p.x / flat.width, p.y / flat.height);
+    const groups = all
+      .filter(p => p.links?.length >= 4 * 4)
+      .map(({ links }) =>
+        Array.from({ length: links.length / 4 }, (_, i) => ({
+          ...origin({ x: links[i * 4], y: links[i * 4 + 1] }),
+          u: links[i * 4 + 2],
+          v: links[i * 4 + 3],
+          w: 1
+        }))
+      );
+    const total = groups.reduce((sum, g) => sum + g.length, 0);
+    if (total < 24) return null;
+
+    // Misfit in reference pixels, squared, with the best shared scale and the best turn for each part.
+    const fit = (n, each) => {
+      const { to } = level(raw, n);
+      let [pp, qq, pq] = [0, 0, 0];
+      const list = groups.map(g => {
+        const m = g.map(l => ({ ...to(l), u: l.u, v: l.v, w: l.w }));
+        const all = m.reduce((sum, l) => sum + l.w, 0) || 1e-9;
+        const mean = key => m.reduce((sum, l) => sum + l.w * l[key], 0) / all;
+        const [x, y, u, v] = ['x', 'y', 'u', 'v'].map(mean);
+        let [c, s] = [0, 0];
+        for (const l of m) {
+          ((l.x -= x), (l.y -= y), (l.u -= u), (l.v -= v));
+          pp += l.w * (l.x * l.x + l.y * l.y);
+          qq += l.w * (l.u * l.u + l.v * l.v);
+          c += l.w * (l.x * l.u + l.y * l.v);
+          s += l.w * (l.x * l.v - l.y * l.u);
+        }
+        const size = hypot(c, s) || 1e-9;
+        pq += size;
+        return { m, c: c / size, s: s / size };
+      });
+      if (each) {
+        const k = pq / pp;
+        list.forEach(({ m, c, s }, i) =>
+          m.forEach((l, j) => each(groups[i][j], hypot(k * (c * l.x - s * l.y) - l.u, k * (s * l.x + c * l.y) - l.v)))
+        );
+      }
+      return qq - (pq * pq) / pp;
+    };
+
+    const normal = ([a, b]) => unit([a, b, 1]);
+    const now = normalFromQuad(raw, quad);
+    // Search from both the present view and an untilted camera, as links that fit neither well are
+    // ignored more and more.
+    const search = start => {
+      let tilt = start;
+      for (const g of groups) for (const l of g) l.w = 1;
+      for (let pass = 0; pass < 8; pass++) {
+        let best = fit(normal(tilt));
+        for (let step = pass ? 0.05 : 0.2; step > 0.001;) {
+          let moved = false;
+          for (const [a, b] of [
+            [step, 0],
+            [-step, 0],
+            [0, step],
+            [0, -step]
+          ]) {
+            const next = [tilt[0] + a, tilt[1] + b];
+            if (hypot(...next) > 1.4) continue;
+            const v = fit(normal(next));
+            if (v < best) ((best = v), (tilt = next), (moved = true));
+          }
+          if (!moved) step /= 2;
+        }
+        const errors = [];
+        fit(normal(tilt), (l, e) => errors.push((l.e = e)));
+        const spread = max(0.7, 1.48 * errors.sort((a, b) => a - b)[errors.length >> 1]);
+        for (const g of groups) for (const l of g) l.w = 1 / (1 + (l.e / (2 * spread)) ** 4);
+        if (pass === 7) return { tilt, spread };
+      }
+    };
+    const found = [search([now[0] / now[2], now[1] / now[2]]), search([0, 0])].sort((a, b) => a.spread - b.spread)[0];
+    const n = normal(found.tilt);
+    const degrees = v => v * (180 / Math.PI);
+    const turned = degrees(Math.acos(min(1, dot(n, now))));
+    // How far could the angle be off? The flatter the misfit around its lowest point, the further.
+    const near = (a, b) => fit(normal([found.tilt[0] + a * 0.02, found.tilt[1] + b * 0.02])) / 0.02 ** 2;
+    const middle = near(0, 0);
+    const aa = (near(1, 0) + near(-1, 0)) / 2 - middle;
+    const bb = (near(0, 1) + near(0, -1)) / 2 - middle;
+    const ab = (near(1, 1) + near(-1, -1) - near(1, -1) - near(-1, 1)) / 8;
+    const least = (aa + bb) / 2 - hypot((aa - bb) / 2, ab);
+    const doubt = least > 0 ? degrees(found.spread / sqrt(least)) : Infinity;
+    // Leave well alone: a small tilt does no harm.
+    if (turned < 6 || doubt > 3 || turned < 3 * doubt || n[2] < 0.57) return null;
+    if (degrees(Math.acos(min(1, n[2]))) < 3) return { how: 'none', quad: frame(raw), ratio: raw.width / raw.height };
+    return {
+      how: 'parts',
+      ...facing(
+        raw,
+        n,
+        all.flatMap(p => box(p.box).map(origin))
+      )
+    };
+  }
+
   // Work out the best view of a photo of loose pieces without asking.
   // how: 'mat' when a rectangular mat frames them, 'pieces' when their sizes reveal the tilt,
   // 'none' when the photo is used as it is.
@@ -292,32 +432,12 @@
     const whole = found.filter(p => p.x > 1 && p.y > 1 && p.r < small.width - 2 && p.b < small.height - 2);
     const n = normalFromPieces(small, whole);
     if (n) {
-      const view = level(small, n);
-      let x0 = Infinity,
-        y0 = Infinity,
-        x1 = -Infinity,
-        y1 = -Infinity;
-      for (const p of found)
-        for (const c of [
-          { x: p.x, y: p.y },
-          { x: p.r, y: p.y },
-          { x: p.r, y: p.b },
-          { x: p.x, y: p.b }
-        ]) {
-          const q = view.to(c);
-          ((x0 = min(x0, q.x)), (y0 = min(y0, q.y)), (x1 = max(x1, q.x)), (y1 = max(y1, q.y)));
-        }
-      const pad = 0.04 * max(x1 - x0, y1 - y0);
-      ((x0 -= pad), (y0 -= pad), (x1 += pad), (y1 += pad));
-      const quad = [
-        { x: x0, y: y0 },
-        { x: x1, y: y0 },
-        { x: x1, y: y1 },
-        { x: x0, y: y1 }
-      ]
-        .map(view.from)
-        .map(p => ({ x: p.x / k, y: p.y / k }));
-      return { how: 'pieces', quad, ratio: (x1 - x0) / (y1 - y0) };
+      const { quad, ratio } = facing(
+        small,
+        n,
+        found.flatMap(p => box(p))
+      );
+      return { how: 'pieces', quad: quad.map(p => ({ x: p.x / k, y: p.y / k })), ratio };
     }
     return { how: 'none', quad: frame(im), ratio: im.width / im.height };
   }
@@ -330,6 +450,7 @@
     normalFromPieces,
     level,
     aspect,
+    align,
     rectify,
     straighten
   });

@@ -218,6 +218,77 @@ test('does not mistake joined parts for pieces close to the camera', () => {
   assert.ok(degrees(alone, mixed) < 2, `${degrees(alone, mixed)} degrees apart`);
 });
 
+// Parts of a tilted 1200 x 1600 photo, tied to the reference by points that are a little off, and some
+// that are plain wrong.
+function tied(raw, n, flat, wrong = 0.25) {
+  let seed = 9;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const view = V.level(raw, n);
+  return [
+    [-250, -350, 170, 40],
+    [200, -300, 140, 25],
+    [-150, 250, 60, 6],
+    [250, 300, 60, 0]
+  ].map(([x, y, size, count], i) => {
+    const links = [];
+    const turn = i * 1.3;
+    for (let k = 0; k < count; k++) {
+      const [dx, dy] = [(rand() * 2 - 1) * size, (rand() * 2 - 1) * size];
+      const p = view.from({ x: x + dx, y: y + dy });
+      const off = rand() < wrong ? 40 : 2;
+      links.push(
+        (p.x * flat.width) / raw.width,
+        (p.y * flat.height) / raw.height,
+        500 + 200 * i + 0.4 * (Math.cos(turn) * dx - Math.sin(turn) * dy) + (rand() - 0.5) * off,
+        400 + 0.4 * (Math.sin(turn) * dx + Math.cos(turn) * dy) + (rand() - 0.5) * off
+      );
+    }
+    const c = [view.from({ x: x - size, y: y - size }), view.from({ x: x + size, y: y + size })];
+    const box = { x: c[0].x * 0.75, y: c[0].y * 0.75, r: c[1].x * 0.75, b: c[1].y * 0.75 };
+    return { box, links: count ? links : null };
+  });
+}
+
+test('measures the tilt from parts that are already placed', () => {
+  const raw = { width: 1200, height: 1600 };
+  const flat = { width: 900, height: 1200 };
+  const corners = V.frame(raw);
+  const lean = angle => [0, Math.sin((angle * Math.PI) / 180), Math.cos((angle * Math.PI) / 180)];
+  const parts = tied(raw, lean(22), flat);
+  const view = V.align({ raw, corners, flat }, parts);
+  assert.equal(view?.how, 'parts');
+  const off = degrees(V.normalFromQuad(raw, view.quad), lean(22));
+  assert.ok(off < 3, `${off} degrees off`);
+  // Pieces that are not placed stay in the picture.
+  const { quad } = view;
+  const last = parts[3].box;
+  assert.ok(Math.max(...quad.map(p => p.x)) * 0.75 > last.r && Math.max(...quad.map(p => p.y)) * 0.75 > last.b);
+  // Nothing to gain, or too little to go by.
+  assert.equal(V.align({ raw, corners, flat }, tied(raw, lean(2), flat)), null);
+  assert.equal(V.align({ raw, corners, flat }, parts.slice(2)), null);
+});
+
+test('places a joined part when only a section of it matches', () => {
+  const pictured = { features: V.features(reference), thumb: V.thumbnail(reference) };
+  // The left half is from the reference. The right half is something else that touches it.
+  const width = 300;
+  const height = 200;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const from = ((y + 60) * reference.width + x + 90) * 4;
+      const color = reference.data.subarray(from, from + 3);
+      data.set([...(x < 150 ? color : color.map(c => 255 - c)), 255], (y * width + x) * 4);
+    }
+  const im = { width, height, data };
+  const features = V.features(im);
+  const found = V.pose(im, features, pictured.features, V.nearest(features, pictured.features), pictured.thumb);
+  const pose = V.accept(found);
+  assert.ok(pose, `refused: ${found?.n} features, ${found?.score} overall, ${found?.part} in the section`);
+  assert.ok(Math.hypot(pose.x - 240, pose.y - 160) < 8);
+  assert.equal(V.accept({ ...found, part: undefined }), null, 'the whole does not match');
+});
+
 test('leaves a level photo alone', () => {
   assert.equal(V.straighten(photo(reference).im, 29).how, 'none');
 });
