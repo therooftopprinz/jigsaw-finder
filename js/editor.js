@@ -2,10 +2,25 @@
 function pick(i) {
   choosePhoto(file, i);
 }
+// Opens the phone's own camera app.
+function takePhoto() {
+  choosePhoto(camera, 1);
+  sessionStorage.setItem('photographing', '1');
+}
+camera.addEventListener('cancel', () => sessionStorage.removeItem('photographing'));
+// Android may close this page to free memory while the camera app is open. The photo cannot be
+// recovered then, but at least say what happened.
+window.addEventListener('load', () => {
+  if (!sessionStorage.getItem('photographing')) return;
+  sessionStorage.removeItem('photographing');
+  notice.textContent =
+    'Android closed this page while the camera was open, so the photo did not arrive. Take it with your camera app first, then use Import.';
+});
 function choosePhoto(input, i) {
   input.value = '';
   input.onchange = () => {
     if (input.files.length) load(i, input.files[0]);
+    sessionStorage.removeItem('photographing');
   };
   input.click();
 }
