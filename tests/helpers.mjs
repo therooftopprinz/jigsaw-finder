@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
 const require = createRequire(import.meta.url);
-for (const f of ['sift', 'locate', 'closer', 'segment', 'plane', 'ops']) require(`../js/vision/${f}.js`);
+for (const f of ['sift', 'locate', 'closer', 'grid', 'segment', 'plane', 'ops']) require(`../js/vision/${f}.js`);
 require('../js/pool.js');
 export const { Vision, Pool } = globalThis;
 
@@ -85,7 +85,7 @@ export function fur(w = 900, h = 660, seed = 3) {
 }
 
 // A photo of cols x rows pieces. core: half a piece in reference pixels. half: on the table.
-// tilt: degrees the camera leans back. Returns the image and where every piece belongs.
+// grid: pieces come from the cells of a regular cut. tilt: degrees the camera leans back. Returns the image and where every piece belongs.
 export function photo(
   reference,
   {
@@ -96,6 +96,7 @@ export function photo(
     half = 50,
     core = 34,
     tilt = 0,
+    grid = false,
     seed = 5,
     mirror = false,
     table = wood,
@@ -111,6 +112,15 @@ export function photo(
     y: core * 1.7 + rand() * (reference.height - core * 3.4),
     a: (rand() * 2 - 1) * Math.PI
   }));
+  if (grid) {
+    const [n, m] = [reference.width, reference.height].map(v => Math.floor(v / (2 * core)));
+    const cells = Array.from({ length: n * m }, (_, i) => i);
+    for (const p of pieces) {
+      const [cell] = cells.splice(Math.floor(rand() * cells.length), 1);
+      p.x = ((cell % n) + 0.5) * 2 * core;
+      p.y = (Math.floor(cell / n) + 0.5) * 2 * core;
+    }
+  }
   const f = 0.74 * Math.max(w, h);
   const t = (tilt * Math.PI) / 180;
   const co = Math.cos(t),

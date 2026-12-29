@@ -3,6 +3,7 @@ importScripts(
   'vision/sift.js',
   'vision/locate.js',
   'vision/closer.js',
+  'vision/grid.js',
   'vision/segment.js',
   'vision/plane.js',
   'vision/ops.js'

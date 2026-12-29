@@ -68,6 +68,86 @@ test('works out the common scale from uncertain guesses', () => {
   assert.equal(V.commonScale([guess(0.05, 0.9, 200), guess(0.05, 0.9, 200)]), 0);
 });
 
+// Placed pieces of a puzzle with 60 x 62 cells that leans a little in its picture.
+const cell = (i, j) => ({ x: 25 + 60 * i - 0.3 * j, y: 22 + 0.4 * i + 62 * j });
+const known = (n, at) =>
+  Array.from({ length: n }, (_, k) => ({
+    body: { cx: 80, cy: 75, turn: 0, size: 150, width: 170, height: 160 },
+    pose: { s: 0.4, a: ((k % 4) * Math.PI) / 2, ...at(k) }
+  }));
+
+test('learns the grid a puzzle is cut in from the pieces placed so far', () => {
+  const near = k => {
+    const c = cell((k * 7) % 13, (k * 5) % 9);
+    return { x: c.x + 5 * Math.sin(k * 2.3), y: c.y + 5 * Math.sin(k * 4.1) };
+  };
+  const pieces = known(24, near);
+  pieces.push({ ...pieces[0], body: { ...pieces[0].body, size: 420 } }); // a joined part, off the grid
+  const { size, grid, count } = V.cut(pieces);
+  assert.ok(Math.abs(size - 60) < 1 && count === 24);
+  assert.ok(Math.abs(grid.u[0] - 60) < 0.6 && Math.abs(grid.v[1] - 62) < 0.6, JSON.stringify(grid));
+  // Too few pieces, or pieces lying anywhere, still tell the size but show no grid.
+  assert.equal(V.cut(known(8, near)).grid, null);
+  const anywhere = V.cut(known(24, k => ({ x: (k * 137.3) % 780, y: (k * 91.7) % 560 })));
+  assert.equal(anywhere.grid, null);
+  assert.ok(Math.abs(anywhere.size - 60) < 1);
+  assert.equal(V.cut(known(2, near)), null);
+});
+
+test('places nearly plain pieces with the help of the grid, and only suggests places when in doubt', () => {
+  // Soft, dark shades without any sharp detail.
+  const shades = seed => {
+    const im = picture(816, 612, seed);
+    for (const c of [0, 1, 2]) {
+      const plane = Float32Array.from({ length: 816 * 612 }, (_, i) => im.data[i * 4 + c]);
+      V.blur(plane, 816, 612, 14).forEach((v, i) => (im.data[i * 4 + c] = 10 + v * 0.4));
+    }
+    return im;
+  };
+  const soft = shades(21);
+  const reference = { thumb: V.thumbnail(soft), fine: V.relief(soft, 'fine'), wide: V.relief(soft, 'wide') };
+  const cut = { size: 68, grid: { o: [34, 34], u: [68, 0], v: [0, 68] } };
+  const cutOut = (x, y, a, from = soft) => {
+    const [n, s] = [190, 0.5];
+    const data = new Uint8ClampedArray(n * n * 4);
+    for (let v = 0; v < n; v++)
+      for (let u = 0; u < n; u++) {
+        const [p, q] = [(u - n / 2) * s, (v - n / 2) * s];
+        if (!solid(p / 34, q / 34)) continue;
+        const X = Math.round(x + Math.cos(a) * p - Math.sin(a) * q);
+        const Y = Math.round(y + Math.sin(a) * p + Math.cos(a) * q);
+        if (X < 0 || Y < 0 || X >= 816 || Y >= 612) continue;
+        for (let c = 0; c < 3; c++) data[(v * n + u) * 4 + c] = from.data[(Y * 816 + X) * 4 + c] * 0.85 + ((u * v) % 5);
+        data[(v * n + u) * 4 + 3] = 255;
+      }
+    return { width: n, height: n, data };
+  };
+  let right = 0;
+  for (const [i, j, turn] of [
+    [2, 1, 0],
+    [5, 6, 1],
+    [9, 3, 2],
+    [7, 7, 3]
+  ]) {
+    const [x, y, a] = [34 + 68 * i, 34 + 68 * j, (turn * Math.PI) / 2];
+    const { pose, spots } = V.slot(cutOut(x + 3, y - 2, a), reference, cut, 0.5);
+    assert.ok(spots.length && spots.length <= 4);
+    if (!pose) continue;
+    assert.ok(Math.hypot(pose.x - x - 3, pose.y - y + 2) < 5 && Math.cos(pose.a - a) > 0.98, JSON.stringify(pose));
+    right++;
+    const taken = V.slot(cutOut(x, y, a), reference, cut, 0.5, [{ x, y }]);
+    assert.ok(!taken.pose, 'its place is taken');
+    assert.ok(taken.spots.every(s => Math.hypot(s.x - x, s.y - y) > 30));
+  }
+  assert.ok(right >= 3, `${right} of 4 placed`);
+  const other = shades(5);
+  for (const [x, y] of [
+    [374, 306],
+    [170, 442]
+  ])
+    assert.equal(V.slot(cutOut(x, y, 0, other), reference, cut, 0.5).pose, null, 'from another puzzle');
+});
+
 test('places a large joined part', () => {
   // A third of the picture, turned, on a plain table. Its outline is a rough circle.
   const [w, h, a] = [760, 700, 0.7];

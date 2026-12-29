@@ -58,13 +58,81 @@ function run() {
 }
 async function matchSheet(s) {
   const job = (s.job = {});
-  s.matched = false;
+  s.matched = s.sought = false;
   const alive = () => s.job === job && sheets.includes(s);
   // Measuring the camera angle once is enough, and a view chosen by hand stays.
   const measure = !s.aligned && !example && (links => align(s, links, alive).catch(e => console.error(e)));
   if (!(await place(s.pieces.slice(), alive, measure || undefined))) return;
   s.matched = true;
   save();
+  seek();
+}
+// Outline facts of a piece, see vision/grid.js.
+const bodyOf = async p => (p.body ??= await Engine.run('body', { im: data(p.img) }));
+const middle = list => list.sort((a, b) => a - b)[list.length >> 1];
+// Reference pixels per photo pixel, from the placed pieces of a set or else the usual size of a piece.
+async function scaleOf(s) {
+  const placed = s.pieces.filter(p => p.pose && !p.edited),
+    size = reference?.cut?.size;
+  if (placed.length) return middle(placed.map(p => p.pose.s));
+  return size && s.pieces.length ? size / middle((await Promise.all(s.pieces.map(bodyOf))).map(b => b.size)) : 0;
+}
+// Placed pieces show how the puzzle is cut. That leaves few places for the pieces nothing else could
+// place. Runs once per set, as soon as enough pieces are placed anywhere.
+let seeking = Promise.resolve();
+const seek = () => (seeking = seeking.then(seekAll).catch(e => console.error(e)));
+async function seekAll() {
+  const ref = reference;
+  if (!ref || example) return;
+  const placed = pieces.filter(p => p.pose && !p.edited),
+    bodies = await Promise.all(placed.map(bodyOf)),
+    cut = await Engine.run('cut', { placed: placed.map((p, i) => ({ body: bodies[i], pose: p.auto })) });
+  if (cut && (!ref.cut || (cut.count >= ref.cut.count && (cut.grid || !ref.cut.grid)))) ref.cut = cut;
+  if (ref.cut?.grid) for (const s of sheets.slice()) if (s.matched && !s.sought) await seekPlaces(s, ref);
+}
+async function seekPlaces(s, ref) {
+  const job = s.job,
+    known = ref.cut,
+    alive = () => reference === ref && s.job === job && sheets.includes(s);
+  if (!alive()) return;
+  busy++;
+  refresh();
+  try {
+    await learn();
+    const scale = await scaleOf(s),
+      single = [];
+    for (const p of s.pieces) if ((await bodyOf(p)).size * scale < known.size * 1.2) single.push(p);
+    const taken = single.filter(p => p.pose).map(p => Vision.spot(p.body, p.pose)),
+      left = single.filter(p => !p.pose && !p.spots);
+    let done = 0;
+    if (!alive()) return;
+    if (left.length)
+      statusText('Comparing ' + left.length + (left.length === 1 ? ' piece' : ' pieces') + ' with the grid…');
+    const found = await Promise.all(
+      left.map(async p => {
+        const result = await Engine.run('slot', { im: data(p.img), scale, known, taken }, alive);
+        if (alive()) statusText('Comparing with the grid: ' + ++done + ' of ' + left.length + '…');
+        return result;
+      })
+    );
+    if (!alive()) return;
+    // Two pieces cannot share a place. The clearer case gets it.
+    const claims = left.map((p, i) => ({ p, ...found[i] })).sort((a, b) => (b.pose?.lead || 0) - (a.pose?.lead || 0));
+    for (const { p, pose, spots } of claims) {
+      if (p.pose || !s.pieces.includes(p)) continue; // placed or removed by hand meanwhile
+      p.spots = spots;
+      if (!pose) continue;
+      const at = Vision.spot(p.body, pose);
+      if (taken.some(t => dist(t, at) < known.size * 0.4)) continue;
+      taken.push(at);
+      p.pose = p.auto = pose;
+    }
+    s.sought = true;
+    save();
+  } finally {
+    busy--;
+    refresh();
+  }
 }
 // Parts that surely match show how the photo was tilted. If it is not level yet, start over with a
 // better view.
@@ -100,6 +168,7 @@ async function place(list, wanted, onSure) {
   let queued = false,
     ok = false;
   try {
+    const usual = await scaleOf(list[0].sheet);
     await learn();
     if (!alive()) return false;
     await Engine.place(
@@ -107,6 +176,7 @@ async function place(list, wanted, onSure) {
       (i, pose) => {
         const p = list[i];
         p.auto = pose;
+        p.spots = null;
         // Never undo a placement made by hand. The undo button brings this one back.
         if (!p.edited) p.pose = pose;
         if (!seen.has(i)) progress.done++;
@@ -123,6 +193,7 @@ async function place(list, wanted, onSure) {
       },
       {
         alive,
+        usual,
         onSure,
         onCloser: count => statusText('Looking closer at ' + count + (count === 1 ? ' piece…' : ' pieces…'))
       }

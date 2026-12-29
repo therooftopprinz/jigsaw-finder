@@ -494,6 +494,60 @@ const steps = {
     await context.close();
   },
 
+  async 'uses the grid for leftovers and offers likely places'() {
+    const context = await browser.newContext({ viewport: { width: 412, height: 860 } });
+    const page = await open(context);
+    const reference = picture(884, 680);
+    const shot = photo(reference, { cols: 4, rows: 4, w: 1000, h: 1000, half: 52, grid: true });
+    await choose(page, 'button:has-text("Import")', await png(page, shot.im, 0));
+    await page.waitForFunction(() => pieces.length === 16);
+    await choose(page, '#addReference', await png(page, reference, 60));
+    await page.waitForFunction(() => reference?.cut?.grid && sheets[0].sought, null, { timeout: 60000 });
+    await settled(page);
+    // Pretend nothing else could place this one.
+    const before = await page.evaluate(() => {
+      const p = pieces.find(p => p.pose),
+        { x, y } = p.pose;
+      p.pose = p.auto = null;
+      p.sheet.sought = false;
+      seek();
+      return { x, y, name: nameOf(p) };
+    });
+    await page.waitForFunction(() => sheets[0].sought && !busy);
+    const after = await page.evaluate(name => pieces.find(p => nameOf(p) === name), before.name);
+    assert.ok(after.pose && !after.edited, 'placed with the grid');
+    assert.ok(Math.hypot(after.pose.x - before.x, after.pose.y - before.y) < 6, 'at the right place');
+    // An uncertain piece offers places. A tap takes one, undo brings the choice back.
+    await page.evaluate(name => {
+      const p = pieces.find(p => nameOf(p) === name);
+      p.pose = p.auto = null;
+      p.spots = [
+        { x: 200, y: 200, s: 0.6, a: 0 },
+        { x: 600, y: 400, s: 0.6, a: 1 }
+      ];
+      refresh();
+    }, before.name);
+    await tap(page, before.name);
+    assert.match(await page.locator('#status').textContent(), /uncertain/);
+    const at = await page.evaluate(() => {
+      const b = board.getBoundingClientRect(),
+        k = Math.min(b.width / board.width, b.height / board.height);
+      return [b.left + b.width / 2 + (610 - board.width / 2) * k, b.top + b.height / 2 + (405 - board.height / 2) * k];
+    });
+    await page.mouse.click(...at);
+    const taken = () => page.evaluate(() => pieces[current]);
+    assert.deepEqual([(await taken()).pose.x, (await taken()).edited], [600, true]);
+    await page.locator('button[aria-label="Undo edits"]').click();
+    assert.equal((await taken()).pose, null);
+    // What was learned about the cut survives closing the app.
+    await page.evaluate(() => saveNow());
+    await page.reload();
+    await settled(page);
+    assert.ok(await page.evaluate(() => reference.cut.grid && pieces.some(p => p.spots?.length === 2)));
+    assert.deepEqual(page.errors, []);
+    await context.close();
+  },
+
   async 'opens straight from disk'() {
     const context = await browser.newContext();
     const page = await open(context, pathToFileURL(join(site, 'index.html')).href);

@@ -58,7 +58,12 @@ function describeWork() {
     version: 1,
     shown,
     current,
-    reference: reference && { flat: reference.flat.id, raw: reference.raw.id, corners: reference.corners },
+    reference: reference && {
+      flat: reference.flat.id,
+      raw: reference.raw.id,
+      corners: reference.corners,
+      cut: reference.cut
+    },
     sheets: sheets.map(s => ({
       flat: s.flat.id,
       raw: s.raw.id,
@@ -69,7 +74,8 @@ function describeWork() {
       detector: s.detector,
       ready: s.ready,
       matched: s.matched,
-      pieces: s.pieces.map(({ x, y, r, b, picture, pose, auto, edited }) => ({
+      sought: s.sought,
+      pieces: s.pieces.map(({ x, y, r, b, picture, pose, auto, edited, spots }) => ({
         x,
         y,
         r,
@@ -77,7 +83,8 @@ function describeWork() {
         picture: picture.id,
         pose,
         auto,
-        edited
+        edited,
+        spots
       }))
     }))
   };

@@ -49,10 +49,16 @@ function refresh() {
   save();
 }
 function describePiece(p) {
+  if (!p.pose && p.spots?.length)
+    return (
+      nameOf(p) +
+      ' is uncertain. Zoom in and tap ' +
+      (p.spots.length > 1 ? 'the dashed spot that fits' : 'the dashed spot if it fits')
+    );
   if (!p.pose) return nameOf(p) + ' is not placed. Tap Place to do it by hand';
   return (
     nameOf(p) +
-    (p.pose.n ? ' · ' + Math.round(p.pose.score * 100) + '% match' : ' · placed by hand') +
+    (!p.edited ? ' · ' + Math.round((p.pose.score ?? p.pose.fine) * 100) + '% match' : ' · placed by hand') +
     (p.near.length ? ' · likely next to ' + p.near.map(j => nameOf(pieces[j])).join(', ') : '')
   );
 }
@@ -63,9 +69,25 @@ function choose(i, tapped) {
     v = p?.pose;
   if (p) shown = sheets.indexOf(p.sheet);
   moving = boxing = false;
+  if (p && !v && p.spots?.length) boardView.fit();
   if (v && tapped !== boardView && boardView.Z > 1) boardView.show(boardView.Z, v.x, v.y);
   if (p && tapped !== trayView && trayView.Z > 1)
     trayView.show(trayView.Z, p.x + p.img.width / 2, p.y + p.img.height / 2);
+  refresh();
+}
+// Likely places of the chosen piece while the app is not sure about it, to pick one by hand.
+const spotsOf = p => (p?.spots && (!p.pose || p.edited) ? p.spots : []);
+function nearestSpot(at) {
+  const reach = Math.max((board.width * 0.03) / boardView.Z, (reference?.cut?.size || 0) * 0.5);
+  return spotsOf(pieces[current])
+    .filter(s => dist(at, s) < reach && dist(s, pieces[current].pose || { x: -1e9, y: 0 }) > 4)
+    .sort((a, b) => dist(at, a) - dist(at, b))[0];
+}
+function takeSpot(spot) {
+  const p = pieces[current];
+  p.edited = true;
+  p.pose = { ...spot, n: 0 };
+  moving = false;
   refresh();
 }
 function adjustPiece() {
@@ -152,7 +174,11 @@ function selectBox() {
   s.pieces = Vision.readingOrder([...s.pieces, piece]);
   sync();
   choose(pieces.indexOf(piece), trayView);
-  place([piece], () => s.pieces.includes(piece));
+  place([piece], () => s.pieces.includes(piece)).then(ok => {
+    if (!ok) return;
+    s.sought = false;
+    seek();
+  });
 }
 
 // The reference. While placing by hand, one finger moves the piece.
@@ -161,13 +187,16 @@ const boardView = viewer(board, {
   size: picture,
   draw: paintBoard,
   button: fit,
-  tap: at =>
+  tap: at => {
+    const spot = nearestSpot(at);
+    if (spot) return takeSpot(spot);
     choose(
       pieces.findIndex(
         t => t.pose && dist(at, t.pose) < Math.max((board.width * 0.024) / boardView.Z, t.img.width * t.pose.s * 0.4)
       ),
       boardView
-    ),
+    );
+  },
   grab: {
     active: () => moving && !!pieces[current],
     start(at) {

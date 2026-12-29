@@ -45,6 +45,14 @@
         const p = V.closer(small.im, reference, scale / small.k);
         return p && { ...p, s: p.s * small.k };
       },
+      body: ({ im }) => V.body(im),
+      cut: ({ placed }) => V.cut(placed),
+      slot({ im, scale, known, taken }) {
+        const small = V.reduce(im, CLOSER);
+        const { pose, spots } = V.slot(small.im, reference, known, scale / small.k, taken);
+        const back = p => p && { ...p, s: p.s * small.k };
+        return { pose: back(pose), spots: spots.map(back) };
+      },
       pose: ({ im, features, pairs, k, scale }) => search(im, features, pairs, k, scale)
     };
   }

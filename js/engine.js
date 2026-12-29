@@ -5,7 +5,6 @@
   const size = Math.max(2, Math.min(navigator.deviceMemory <= 2 ? 4 : 16, cores));
   const pool = new Pool({ size, spawn: () => new Worker('js/worker.js'), inline: Vision.createOps() });
   let gpu = null;
-  let pieceSize = 0; // of a typical piece, in reference pixels
   // Matching must not hang on a graphics driver that never answers.
   const gpuReady = Promise.race([
     Matcher.create({ software: root.PIECEFINDER_SOFTWARE_GPU }),
@@ -23,7 +22,6 @@
     async setReference(im, progress = () => {}) {
       let done = 0;
       const tiles = Vision.tiles(im.width, im.height);
-      pieceSize = 0;
       const thumb = pool.run('thumbnail', { im });
       const reliefs = Promise.all(['fine', 'wide', 'coarse'].map(band => pool.run('relief', { im, band })));
       const parts = await Promise.all(
@@ -56,7 +54,8 @@
     // Place all pieces of one photo. onPose(index, pose or null) fires as results come in, and
     // onCloser(count) when some pieces need a closer look. onSure(links) gets the points that tie the
     // confident ones to the reference, per image, and may end the job by replacing the photo.
-    async place(images, onPose, { alive = () => true, onCloser = () => {}, onSure } = {}) {
+    // usual: the scale to expect when the pieces themselves do not tell.
+    async place(images, onPose, { alive = () => true, onCloser = () => {}, onSure, usual } = {}) {
       const look = async (im, options) => {
         const f = await pool.run('features', { im, ...options }, alive);
         const pairs = f && (await Engine.nearest(f.features, alive));
@@ -76,11 +75,8 @@
       if (alive()) await onSure?.(work.map(w => (w?.pose ? w.found.links : null)));
       if (!alive()) return;
       // Pieces of one photo share one scale. Knowing it makes the rest far easier to place.
-      const size = im => Math.sqrt(im.width * im.height);
-      const middle = list => list.sort((a, b) => a - b)[list.length >> 1];
       const common = Vision.commonScale(work.map(w => w?.found?.exact)) || Vision.sharedScale(work.map(w => w?.pose));
-      // Or go by the size of pieces placed before.
-      const scale = common || pieceSize / middle(images.map(size));
+      const scale = common || usual;
       if (!scale) return;
       // A placement at another scale is in doubt, unless a lot speaks for it.
       const doubtful = ({ pose: p }) => common && p.n < 12 && Math.abs(Math.log(p.s / common)) > 0.15;
@@ -94,8 +90,6 @@
           if (alive()) onPose(work.indexOf(w), w.pose);
         })
       );
-      const placed = work.filter(w => w?.pose);
-      if (alive() && placed.length > 2) pieceSize = middle(placed.map(w => size(w.im) * w.pose.s));
     }
   };
   root.Engine = Engine;

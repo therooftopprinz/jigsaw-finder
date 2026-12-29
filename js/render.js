@@ -107,14 +107,19 @@ function adjacency() {
   });
 }
 const paths = new WeakMap();
-function outline(g, p, width) {
+// dashed: leave out every other stretch, for places that are only suggested.
+function outline(g, p, width, dashed) {
   g.save();
   g.lineCap = 'round';
   g.translate(p.x, p.y);
-  let path = paths.get(p.img);
+  let path = !dashed && paths.get(p.img);
   if (!path) {
-    paths.set(p.img, (path = new Path2D()));
-    for (const [x, y, u, v] of silhouette(p)) {
+    path = new Path2D();
+    if (!dashed) paths.set(p.img, path);
+    const edges = silhouette(p),
+      stretch = p.span * 0.16;
+    for (const [x, y, u, v] of edges) {
+      if (dashed && (Math.floor(x / stretch) + Math.floor(y / stretch)) % 2) continue;
       path.moveTo(x, y);
       path.lineTo(u, v);
     }
@@ -159,6 +164,17 @@ function drawBoard(c, z, X, Y, show) {
     outline(g, { ...pieces[i], x: 0, y: 0 }, ((i === current ? 2.6 : 1.6) * unit) / p.s);
     g.restore();
   });
+  const chosen = pieces[current];
+  const spots = c === board ? spotsOf(chosen).filter(s => !chosen.pose || dist(s, chosen.pose) > 4) : [];
+  for (const s of spots) {
+    g.save();
+    g.translate(s.x, s.y);
+    g.rotate(s.a);
+    g.scale(s.s, s.s);
+    g.translate(-chosen.img.width / 2, -chosen.img.height / 2);
+    outline(g, { ...chosen, x: 0, y: 0, tint: '#ffe14d' }, (2 * unit) / s.s, true);
+    g.restore();
+  }
   // Names go on top of every piece, the chosen one last.
   const named = pieces.filter(p => p.pose && p !== pieces[current]);
   if (pieces[current]?.pose) named.push(pieces[current]);

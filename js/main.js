@@ -9,6 +9,7 @@ let started = false;
     for (const s of sheets)
       if (!s.ready || (s.detector !== DETECTOR && !s.pieces.some(p => p.edited))) segment(s);
       else if (!s.matched) matchSheet(s);
+    seek();
   } else demo();
   started = true;
   explainLostPhoto();
