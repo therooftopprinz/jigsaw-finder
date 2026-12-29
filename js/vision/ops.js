@@ -3,6 +3,7 @@
 (root => {
   const V = root.Vision;
   const DETAIL = 300; // longest side of a piece while matching
+  const CLOSER = 900; // for a second try, as joined parts need more
 
   function createOps() {
     let reference = null; // {features, thumb}
@@ -28,8 +29,8 @@
         return { ...view, image };
       },
       segment: ({ im, separation }) => V.segment(im, separation),
-      features({ im }) {
-        const small = V.reduce(im, DETAIL);
+      features({ im, closer }) {
+        const small = V.reduce(im, closer ? CLOSER : DETAIL);
         return { features: V.features(small.im), im: small.im, k: small.k };
       },
       nearest: ({ features }) => V.nearest(features, reference.features),
@@ -44,6 +45,8 @@
     return [...found];
   }
 
+  // Is there more to see in a piece than the first try used?
+  V.hasMore = im => Math.max(im.width, im.height) > DETAIL * 1.3;
   V.createOps = createOps;
   V.buffers = buffers;
 })(globalThis);

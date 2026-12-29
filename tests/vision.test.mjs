@@ -22,6 +22,47 @@ test('finds whole pieces of pale fur on a patterned gray table', () => {
   assert.ok(areas[0] > 9847 * 0.85 && areas.at(-1) < 9847 * 1.15, 'outlines fit: ' + areas);
 });
 
+test('finds pieces across a hard shadow, with a dark floor beyond the table edge', () => {
+  // The shadow of a phone and an arm falls over the top half; the floor shows along the bottom.
+  const table = (x, y, light) => (y > 330 ? [24, 19, 26] : laminate(x, y, light));
+  const shade = (x, y) => (y < -90 + 60 * Math.sin(x / 90) ? 0.55 : 1);
+  for (const picture of [reference, fur()]) {
+    const { im, pieces } = photo(picture, { table, shade, half: 32, cols: 5, rows: 5 });
+    const found = V.segment(im, 29);
+    assert.equal(found.length, pieces.length);
+    for (const p of pieces) assert.ok(nearest(found, p), `piece at ${p.px}, ${p.py}`);
+    const areas = found.map(p => p.area).sort((a, b) => a - b);
+    assert.ok(areas[0] > areas[12] * 0.7 && areas.at(-1) < areas[12] * 1.3, 'outlines fit: ' + areas);
+  }
+});
+
+test('places a large joined part', () => {
+  // A third of the picture, turned, on a plain table. Its outline is a rough circle.
+  const [w, h, a] = [760, 700, 0.7];
+  const [co, si] = [Math.cos(a), Math.sin(a)];
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const dx = (x - w / 2) * 0.8,
+        dy = (y - h / 2) * 0.8;
+      if (Math.hypot(dx, dy) > 235 + 14 * Math.sin(12 * Math.atan2(dy, dx))) continue;
+      const [u, v] = [430 + co * dx - si * dy, 330 + si * dx + co * dy].map(Math.round);
+      for (let c = 0; c < 3; c++) data[(y * w + x) * 4 + c] = reference.data[(v * reference.width + u) * 4 + c] * 0.85;
+      data[(y * w + x) * 4 + 3] = 255;
+    }
+  const ops = V.createOps();
+  const tiles = V.tiles(reference.width, reference.height);
+  const features = V.join(tiles.map(tile => ops.tile({ im: V.crop(reference, tile.x, tile.y, tile.w, tile.h), tile })));
+  ops.reference({ features, thumb: V.thumbnail(reference) });
+  const im = { width: w, height: h, data };
+  assert.ok(V.hasMore(im));
+  for (const closer of [false, true]) {
+    const f = ops.features({ im, closer });
+    const p = V.accept(ops.pose({ ...f, pairs: ops.nearest(f) }));
+    assert.ok(p && Math.hypot(p.x - 430, p.y - 330) < 5 && Math.abs(p.a - a) < 0.03, JSON.stringify(p));
+  }
+});
+
 test('keeps single pieces next to large joined parts', () => {
   const w = 900,
     h = 800;

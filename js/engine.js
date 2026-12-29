@@ -51,18 +51,21 @@
 
     // Place all pieces of one photo. onPose(index, pose or null) fires as results come in.
     async place(images, onPose, alive = () => true) {
+      const look = async (im, options) => {
+        const f = await pool.run('features', { im, ...options }, alive);
+        const pairs = f && (await Engine.nearest(f.features, alive));
+        if (!pairs) return null;
+        const job = { ...f, pairs };
+        const found = await pool.run('pose', job, alive);
+        if (!alive()) return null;
+        return { job, pose: Vision.accept(found) };
+      };
       const work = await Promise.all(
         images.map(async (im, i) => {
-          const f = await pool.run('features', { im }, alive);
-          if (!f) return null;
-          const pairs = await Engine.nearest(f.features, alive);
-          if (!pairs) return null;
-          const job = { ...f, pairs };
-          const found = await pool.run('pose', job, alive);
-          if (!alive()) return null;
-          const pose = Vision.accept(found);
-          onPose(i, pose);
-          return { job, pose };
+          let result = await look(im);
+          if (result && !result.pose && Vision.hasMore(im)) result = (await look(im, { closer: true })) || result;
+          if (result && alive()) onPose(i, result.pose);
+          return result;
         })
       );
       if (!alive()) return;

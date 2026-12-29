@@ -236,11 +236,11 @@
       const si = sin(a) * s;
       const x = qx + co * (W / 2 - px) - si * (H / 2 - py);
       const y = qy + si * (W / 2 - px) + co * (H / 2 - py);
-      // Between about 20 and 100000 pieces in the picture.
+      // Up to 100000 pieces in the picture. Joined parts can cover much of it.
       const share = (area * s * s) / (thumb.width * thumb.height);
-      if (share > 0.05 || share < 0.00001 || x < 0 || y < 0 || x > thumb.width || y > thumb.height) continue;
+      if (share > 0.95 || share < 0.00001 || x < 0 || y < 0 || x > thumb.width || y > thumb.height) continue;
       if (scale && abs(log(s / scale)) > 0.3) continue;
-      list.push({ x, y, s, a, px, py, qx, qy, ratio: pairs[i * 3 + 1] / max(1e-9, pairs[i * 3 + 2]) });
+      list.push({ x, y, s, a, share, px, py, qx, qy, ratio: pairs[i * 3 + 1] / max(1e-9, pairs[i * 3 + 2]) });
     }
     list.sort((a, b) => a.ratio - b.ratio);
     const agree = (h, near) => {
@@ -263,6 +263,8 @@
     let tried = [];
     for (const h of list.slice(0, 400)) {
       const n = agree(h, max(3, near * h.s));
+      // Covering that much of the picture takes many joined pieces, which have plenty of features.
+      if (h.share > LARGE && n < 4) continue;
       tried.push({ ...h, n, first: similarity(piece, thumb, h) + 0.08 * min(4, n - 1) });
     }
     tried.sort((a, b) => b.first - a.first);
@@ -274,31 +276,36 @@
     for (const h of kept) {
       const p = refine(piece, thumb, { x: h.x, y: h.y, s: h.s, a: h.a }, similarity(piece, thumb, h));
       p.n = agree(p, max(3, near * p.s));
+      p.share = (area * p.s * p.s) / (thumb.width * thumb.height);
       p.rank = p.score + 0.03 * min(5, p.n);
       if (!best || p.rank > best.rank) best = p;
     }
     return best;
   }
 
+  const LARGE = 0.05; // of the picture
+
   // More agreeing features allow a looser color match. A single feature is only trusted when other
   // pieces in the shot confirm the scale: plain pieces with one straight edge fit in many places.
   function accept(p, scale) {
-    if (!p) return null;
+    if (!p || (p.share > LARGE && p.n < 6)) return null;
     const known = scale && abs(log(p.s / scale)) < 0.12;
     const need =
-      p.n >= 5
-        ? 0.62
-        : p.n === 4
-          ? 0.68
-          : p.n === 3
-            ? 0.76
-            : p.n === 2
-              ? known
-                ? 0.82
-                : 0.88
-              : p.n === 1 && known
-                ? 0.92
-                : 2;
+      p.n >= 12
+        ? 0.45
+        : p.n >= 5
+          ? 0.62
+          : p.n === 4
+            ? 0.68
+            : p.n === 3
+              ? 0.76
+              : p.n === 2
+                ? known
+                  ? 0.82
+                  : 0.88
+                : p.n === 1 && known
+                  ? 0.92
+                  : 2;
     return p.score >= need ? { x: p.x, y: p.y, s: p.s, a: p.a, n: p.n, score: p.score } : null;
   }
 

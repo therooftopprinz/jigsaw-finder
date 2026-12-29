@@ -88,7 +88,19 @@ export function fur(w = 900, h = 660, seed = 3) {
 // tilt: degrees the camera leans back. Returns the image and where every piece belongs.
 export function photo(
   reference,
-  { cols = 3, rows = 3, w = 800, h = 800, half = 50, core = 34, tilt = 0, seed = 5, mirror = false, table = wood } = {}
+  {
+    cols = 3,
+    rows = 3,
+    w = 800,
+    h = 800,
+    half = 50,
+    core = 34,
+    tilt = 0,
+    seed = 5,
+    mirror = false,
+    table = wood,
+    shade = () => 1
+  } = {}
 ) {
   const rand = random(seed);
   const gap = half * 3.7;
@@ -136,9 +148,10 @@ export function photo(
           if (solid(u, v)) hit = [p.x + u * core, p.y + v * core];
         }
         const under = table(gx, gy, 46 * (y / h) ** 1.5);
+        const bright = shade(gx, gy);
         // Warm light, so colors differ from the reference as they do in real photos.
         for (let c = 0; c < 3; c++)
-          sum[c] += hit ? sample(reference, hit[0], hit[1], c) * [0.92, 0.88, 0.76][c] + 5 : under[c];
+          sum[c] += bright * (hit ? sample(reference, hit[0], hit[1], c) * [0.92, 0.88, 0.76][c] + 5 : under[c]);
       }
       const i = (y * w + x) * 4;
       for (let c = 0; c < 3; c++) data[i + c] = sum[c] / 4 + (rand() - 0.5) * 8;
