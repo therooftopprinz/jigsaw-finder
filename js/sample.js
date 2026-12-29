@@ -121,16 +121,22 @@ function demo() {
     a.drawImage(c, -x, -y);
     a.restore();
   });
-  photos = [c, t];
-  raw = photos.slice();
-  corners = photos.map(frame);
   example = true;
-  sample0.hidden = sample1.hidden = false;
-  threshold.value = 29;
+  const art = keep(c),
+    loose = keep(t);
+  reference = { flat: art, raw: art, corners: frame(c) };
+  sheets = [{ name: 'A', flat: loose, raw: loose, corners: frame(t), separation: 29, pieces: [] }];
+  shown = 0;
+  current = -1;
   overlay.checked = true;
   zoom(0);
-  segment();
+  segment(sheets[0]);
 }
-
-Engine.ready.then(() => (engine.textContent = Engine.describe()));
-demo();
+async function trySample() {
+  if (!example) {
+    if (!confirm('Replace your reference, photos and placements with the sample?')) return;
+    example = true;
+    await clearWork();
+  }
+  demo();
+}

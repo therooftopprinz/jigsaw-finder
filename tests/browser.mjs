@@ -25,52 +25,67 @@ const url = `http://localhost:${server.address().port}/`;
 
 const args = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'];
 const browser = await chromium.launch({ args });
-const settled = page =>
-  page.waitForFunction(
-    () => pieces.length && !match.disabled && /^$|adjacent|confident/.test($('status').textContent),
-    null,
-    { timeout: 60000 }
-  );
+const settled = page => page.waitForFunction(() => started && !busy && !match.disabled, null, { timeout: 60000 });
 const open = async (context, address = url) => {
   const page = await context.newPage();
   page.errors = [];
   page.on('pageerror', e => page.errors.push(e.message));
+  page.on('dialog', d => d.accept());
   await page.goto(address);
   await settled(page);
   return page;
+};
+
+// Encode through the page, since Node has no image encoder. The reference lies on a pale table.
+const png = async (page, im, border) => {
+  const base64 = await page.evaluate(
+    async ([w, h, raw, b]) => {
+      const bytes = Uint8ClampedArray.from(atob(raw), c => c.charCodeAt(0));
+      const c = canvas(w + 2 * b, h + 2 * b),
+        g = ctx(c);
+      g.fillStyle = '#eceae6';
+      g.fillRect(0, 0, c.width, c.height);
+      g.putImageData(new ImageData(bytes, w, h), b, b);
+      return c.toDataURL().split(',')[1];
+    },
+    [im.width, im.height, Buffer.from(im.data).toString('base64'), border]
+  );
+  return { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') };
+};
+const choose = async (page, button, file) => {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator(button).click()]);
+  await chooser.setFiles(file);
+  return chooser;
+};
+
+const menu = async (page, item, nth = 0) => {
+  await page.locator('#more').click();
+  await page.locator(`#menu button:has-text("${item}")`).nth(nth).click();
+};
+// Tap a piece in the photo of its set.
+const tap = async (page, name) => {
+  const at = await page.evaluate(name => {
+    const p = sheet().pieces.find(p => nameOf(p) === name),
+      b = tray.getBoundingClientRect();
+    const k = Math.min(b.width / tray.width, b.height / tray.height);
+    return [
+      b.left + b.width / 2 + ((p.x + p.r) / 2 - tray.width / 2) * k,
+      b.top + b.height / 2 + ((p.y + p.b) / 2 - tray.height / 2) * k
+    ];
+  }, name);
+  await page.mouse.click(...at);
 };
 
 const steps = {
   async 'take a photo, get placements'() {
     const context = await browser.newContext({ viewport: { width: 412, height: 860 }, deviceScaleFactor: 2 });
     const page = await open(context);
-    assert.equal(await page.locator('#count').textContent(), '6 / 6 placed', 'the sample');
+    assert.equal(await page.locator('#count').textContent(), 'Sample · 6 / 6 placed');
     assert.match(await page.locator('#engine').textContent(), /^\d+ CPU threads/);
 
     const reference = picture();
     const shot = photo(reference);
-    // Encode through the page, since Node has no image encoder. The reference lies on a pale table.
-    const png = async (im, border) => {
-      const base64 = await page.evaluate(
-        async ([w, h, raw, b]) => {
-          const bytes = Uint8ClampedArray.from(atob(raw), c => c.charCodeAt(0));
-          const c = canvas(w + 2 * b, h + 2 * b),
-            g = ctx(c);
-          g.fillStyle = '#eceae6';
-          g.fillRect(0, 0, c.width, c.height);
-          g.putImageData(new ImageData(bytes, w, h), b, b);
-          return c.toDataURL().split(',')[1];
-        },
-        [im.width, im.height, Buffer.from(im.data).toString('base64'), border]
-      );
-      return { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') };
-    };
-    const choose = async (button, file) => {
-      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator(button).click()]);
-      await chooser.setFiles(file);
-      return chooser;
-    };
-    const files = [await png(reference, 60), await png(shot.im, 0)];
+    const files = [await png(page, reference, 60), await png(page, shot.im, 0)];
     assert.equal(await page.locator('#camera').getAttribute('capture'), 'environment');
     // Coming back to a page that was closed behind the camera app.
     await Promise.all([page.waitForEvent('filechooser'), page.locator('button:has-text("Take photo")').click()]);
@@ -81,19 +96,19 @@ const steps = {
     await settled(page);
     assert.equal(await page.locator('#notice').textContent(), '', 'said only once');
     // Both ways to bring in pieces.
-    await choose('button:has-text("Import")', files[1]);
-    await page.waitForFunction(() => pieces.length === 9 && !photos[0]);
-    await page.evaluate(() => demo());
+    await choose(page, 'button:has-text("Import")', files[1]);
+    await page.waitForFunction(() => pieces.length === 9 && !reference);
+    await menu(page, 'Sample');
     await settled(page);
-    await choose('button:has-text("Take photo")', files[1]);
+    await choose(page, 'button:has-text("Take photo")', files[1]);
     assert.equal(await page.evaluate(() => sessionStorage.getItem('photographing')), null);
-    await page.waitForFunction(() => pieces.length === 9 && !photos[0]);
-    await choose('article:first-child button:has-text("Photo")', files[0]);
-    await page.waitForFunction(() => photos[0]);
+    await page.waitForFunction(() => pieces.length === 9 && !reference);
+    await choose(page, '#addReference', files[0]);
+    await page.waitForFunction(() => reference);
     assert.equal(await page.locator('#dialog').evaluate(d => d.open), false, 'no questions asked');
     await settled(page);
     const result = await page.evaluate(() => ({
-      size: [photos[0].width, photos[0].height],
+      size: [picture().width, picture().height],
       poses: pieces.map(p => p.pose && { px: (p.x + p.r) / 2, py: (p.y + p.b) / 2, x: p.pose.x, y: p.pose.y })
     }));
     assert.ok(
@@ -107,14 +122,149 @@ const steps = {
       assert.ok(Math.hypot(truth.x - p.x, truth.y - p.y) < 16, 'placed correctly');
     }
     // Rotating the reference through the corner editor.
-    await page.locator('article:first-child button:has-text("Transform")').click();
+    await menu(page, 'Transform');
     await page.locator('button:has-text("90°")').click();
     await page.locator('text=Apply transform').click();
-    await page.waitForFunction(() => photos[0].height > photos[0].width);
+    await page.waitForFunction(() => picture().height > picture().width);
     await settled(page);
     assert.ok((await page.evaluate(() => pieces.filter(p => p.pose).length)) >= 7, 'still matches when rotated');
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits the phone');
+    const fits = () =>
+      page.evaluate(() => {
+        const [a, b] = [board, tray].map(c => c.getBoundingClientRect());
+        const root = document.documentElement;
+        return (
+          root.scrollWidth <= innerWidth &&
+          root.scrollHeight <= innerHeight &&
+          a.bottom <= b.top &&
+          a.height > 150 &&
+          b.height > 150
+        );
+      });
+    assert.ok(await fits(), 'reference above, set below, no scrolling');
+    await page.setViewportSize({ width: 360, height: 560 });
+    assert.ok(await fits(), 'also on a small phone');
+    assert.deepEqual(page.errors, []);
+    await context.close();
+  },
+
+  async 'several photos, kept when the app closes'() {
+    const context = await browser.newContext({ viewport: { width: 412, height: 860 }, deviceScaleFactor: 2 });
+    let page = await open(context);
+    const art = picture();
+    const shots = [
+      photo(art, { seed: 5 }),
+      photo(art, { seed: 77, cols: 2, rows: 2 }),
+      photo(art, { seed: 31, cols: 3, rows: 1 })
+    ];
+    const files = [];
+    for (const s of shots) files.push(await png(page, s.im, 0));
+    const correct = () =>
+      page.evaluate(
+        truth =>
+          sheets.map(s => {
+            const t = truth.find(t => t.length === s.pieces.length);
+            const near = s.pieces.map((p, i) => p.pose && Math.hypot(p.pose.x - t[i].x, p.pose.y - t[i].y) < 16);
+            return [near.filter(Boolean).length, near.filter(n => n === false).length];
+          }),
+        shots.map(s => s.pieces)
+      );
+    const counts = () => page.evaluate(() => sheets.map(s => s.pieces.length));
+    // Also while a sample piece is being placed.
+    await settled(page);
+    await tap(page, 'A1');
+    await page.locator('#move').click();
+    await choose(page, '#addReference', await png(page, art, 60));
+    await page.waitForFunction(() => !example && reference);
+    assert.match(await page.locator('#notice').textContent(), /cropped and straightened/);
+    // One photo, then two more at once.
+    await choose(page, 'button:has-text("Take photo")', files[0]);
+    await page.waitForFunction(() => pieces.length === 9);
+    await choose(page, 'button:has-text("Import")', files.slice(1));
+    await page.waitForFunction(() => pieces.length === 16);
+    await settled(page);
+    assert.deepEqual(await counts(), [9, 4, 3], 'photos add up');
+    const placed = await correct();
+    assert.ok(
+      placed.every(([right, wrong]) => right >= 2 && !wrong),
+      'placed ' + JSON.stringify(placed)
+    );
+    assert.ok(placed.reduce((n, [right]) => n + right, 0) >= 12, 'placed ' + JSON.stringify(placed));
+    const names = () => page.evaluate(() => pieces.map(nameOf).join(' '));
+    assert.equal(await names(), 'A1 A2 A3 A4 A5 A6 A7 A8 A9 B1 B2 B3 B4 C1 C2 C3');
+    // Tapping a placed piece on the reference brings up its set.
+    await page.locator('[aria-label="Show set B"]').click();
+    const chosen = await page.evaluate(() => nameOf(sheet().pieces.find(p => p.pose)));
+    await tap(page, chosen);
+    assert.equal(await page.locator('#selected').textContent(), chosen);
+    await page.locator('[aria-label="Show set C"]').click();
+    assert.equal(await page.locator('#adjust').isVisible(), false);
+    const spot = await page.evaluate(name => {
+      const p = pieces.find(p => nameOf(p) === name).pose,
+        b = board.getBoundingClientRect();
+      const k = Math.min(b.width / board.width, b.height / board.height);
+      return [b.left + b.width / 2 + (p.x - board.width / 2) * k, b.top + b.height / 2 + (p.y - board.height / 2) * k];
+    }, chosen);
+    await page.mouse.click(...spot);
+    assert.equal(await page.locator('#selected').textContent(), chosen);
+    assert.equal(await page.evaluate(() => sheet().name), 'B');
+    // A placement made by hand.
+    await page.locator('#angle').evaluate(e => ((e.value = 42), e.dispatchEvent(new Event('input'))));
+    if (process.env.SHOT)
+      await page.screenshot({ path: process.env.SHOT.replace('.png', '-many.png'), fullPage: true });
+    const work = () =>
+      page.evaluate(
+        () => JSON.stringify(pieces.map(p => [p.x, p.y, p.pose?.x, p.pose?.a, p.pose?.n])) + shown + current
+      );
+    const before = await work();
+    await page.waitForFunction(() => !saveTimer && !saving);
+    assert.ok(await page.evaluate(() => sheets.every(s => !s.raw.canvas) && !sheets[0].flat.canvas), 'memory is freed');
+    await page.close();
+
+    page = await open(context);
+    assert.equal(await work(), before, 'everything is back');
+    // Freed pixels come back when needed.
+    await page.locator('[aria-label="Show set A"]').click();
+    await page.waitForFunction(() => tray.width === sheets[0].flat.canvas?.width);
+    await menu(page, 'Transform', 1);
+    await page.locator('#dialog[open]').waitFor();
+    await page.locator('#dialog button:has-text("Cancel")').click();
+    // Remove the first photo: the others keep their names and placements.
+    await page.locator('[aria-label="Remove set A"]').click();
+    assert.deepEqual(await counts(), [4, 3]);
+    assert.equal(await names(), 'B1 B2 B3 B4 C1 C2 C3');
+    assert.ok(
+      await page.evaluate(n => Math.round((pieces.find(p => nameOf(p) === n).pose.a * 180) / Math.PI) === 42, chosen)
+    );
+    await page.waitForFunction(() => !saveTimer && !saving);
+    const stored = () =>
+      page.evaluate(async () => {
+        const store = (await openStore()).transaction('pictures').objectStore('pictures');
+        return [(await answer(store.getAllKeys())).length, new Set(allPictures().map(p => p.id)).size];
+      });
+    const [kept, needed] = await stored();
+    assert.equal(kept, needed, 'removed photos leave the storage');
+    // Closing in the middle of matching resumes afterwards.
+    await page.evaluate(() => (run(), saveNow()));
+    await page.reload();
+    await settled(page);
+    assert.ok(await page.evaluate(() => sheets.every(s => s.matched)), 'matching was finished');
+    const angle = () =>
+      page.evaluate(n => Math.round((pieces.find(p => nameOf(p) === n).pose.a * 180) / Math.PI), chosen);
+    assert.equal(await angle(), 42, 'matching again keeps placements made by hand');
+    // They do not carry over to another picture.
+    await page.locator('#more').click();
+    await choose(page, '#menu button:has-text("Change picture")', await png(page, art, 40));
+    await page.waitForFunction(() => !pieces.some(p => p.edited));
+    await settled(page);
+    assert.notEqual(await angle(), 42);
+    // The sample replaces the work only after asking, and is not itself kept.
+    await menu(page, 'Sample');
+    await page.waitForFunction(() => example && pieces.length === 6);
+    await settled(page);
+    await page.reload();
+    await settled(page);
+    assert.ok(await page.evaluate(() => example));
     assert.deepEqual(page.errors, []);
     await context.close();
   },
@@ -168,6 +318,7 @@ const steps = {
     }
     // A pinch while placing manually must not drop the piece under the first finger.
     const pose = () => page.evaluate(() => JSON.stringify(pieces[current].pose));
+    await tap(page, 'A1');
     await page.locator('#move').click();
     await page.locator('#board').scrollIntoViewIfNeeded();
     const moved = await page.locator('#board').boundingBox();
@@ -183,9 +334,6 @@ const steps = {
     await page.mouse.move(mid.x, mid.y);
     await page.mouse.wheel(0, -500);
     await page.waitForFunction(() => Z > 1.8);
-    await page.evaluate(() => (zoom(0), scrollTo(0, 0)));
-    await page.mouse.wheel(0, 200);
-    await page.waitForFunction(() => scrollY > 50 && Z === 1);
     assert.deepEqual(page.errors, []);
     await context.close();
   },
@@ -197,8 +345,8 @@ const steps = {
     const result = await page.evaluate(async () => {
       const gpu = await Matcher.create({ software: true });
       if (!gpu) return null;
-      const refs = Vision.sift(data(photos[0]), { cap: 900 });
-      const queries = Vision.sift(data(photos[1]), { cap: 400 });
+      const refs = Vision.sift(data(picture()), { cap: 900 });
+      const queries = Vision.sift(data(sheets[0].flat.canvas), { cap: 400 });
       gpu.setReference(refs);
       const [a, b] = [await gpu.nearest(queries), Vision.nearest(queries, refs)];
       return { n: queries.n, same: a.every((v, i) => v === b[i]), used: Engine.describe(), placed: count.textContent };
@@ -206,7 +354,7 @@ const steps = {
     if (!result) return 'skipped: no WebGPU adapter here';
     assert.ok(result.n > 256 && result.same, 'identical matches');
     assert.match(result.used, /WebGPU/);
-    assert.equal(result.placed, '6 / 6 placed');
+    assert.equal(result.placed, 'Sample · 6 / 6 placed');
     await context.close();
     return `${result.n} features`;
   },
@@ -222,18 +370,18 @@ const steps = {
     const old = readFileSync(join(site, 'sw.js'), 'utf8');
     writeFileSync(
       join(site, 'index.html'),
-      readFileSync(join(site, 'index.html'), 'utf8').replace('Jigsaw matcher</h1>', 'New version</h1>')
+      readFileSync(join(site, 'index.html'), 'utf8').replace(/<title>.*?<\/title>/, '<title>New version</title>')
     );
     writeFileSync(join(site, 'sw.js'), old.replace(/piecefinder-\w+/, 'piecefinder-next'));
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await page.locator('#update').waitFor();
-    assert.equal(await page.locator('h1').textContent(), 'Jigsaw matcher', 'nothing changes unasked');
+    assert.equal(await page.title(), 'Piecefinder · Jigsaw matcher', 'nothing changes unasked');
     await Promise.all([page.waitForEvent('load'), page.locator('#update >> text=Reload').click()]);
-    assert.equal(await page.locator('h1').textContent(), 'New version');
+    assert.equal(await page.title(), 'New version');
     await context.setOffline(true);
     await page.reload();
     await settled(page);
-    assert.equal(await page.locator('#count').textContent(), '6 / 6 placed', 'offline');
+    assert.equal(await page.locator('#count').textContent(), 'Sample · 6 / 6 placed', 'offline');
     assert.match(await page.locator('#engine').textContent(), /CPU threads/, 'workers load offline');
     await context.close();
   },
@@ -241,7 +389,7 @@ const steps = {
   async 'opens straight from disk'() {
     const context = await browser.newContext();
     const page = await open(context, pathToFileURL(join(site, 'index.html')).href);
-    assert.equal(await page.locator('#count').textContent(), '6 / 6 placed');
+    assert.equal(await page.locator('#count').textContent(), 'Sample · 6 / 6 placed');
     assert.deepEqual(page.errors, []);
     await context.close();
   }

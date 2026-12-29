@@ -25,7 +25,8 @@
       'A new version is available.',
       button(
         'Reload',
-        () => {
+        async () => {
+          await window.saveNow?.();
           accepted = true;
           if (registration.waiting) registration.waiting.postMessage({ type: 'skip-waiting' });
           else location.reload();

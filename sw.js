@@ -17,10 +17,14 @@ const SHELL = [
   'js/gpu.js',
   'js/engine.js',
   'js/state.js',
+  'js/store.js',
   'js/editor.js',
+  'js/sheets.js',
+  'js/matching.js',
   'js/render.js',
   'js/pieces.js',
-  'js/sample.js'
+  'js/sample.js',
+  'js/main.js'
 ];
 const urls = new Set(SHELL.map(p => new URL(p, self.registration.scope).href));
 

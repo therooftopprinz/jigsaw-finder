@@ -1,25 +1,28 @@
 // Loading photos, automatic straightening and the manual corner editor.
 function pick(i) {
+  file.multiple = !!i;
   choosePhoto(file, i);
 }
 // Opens the phone's own camera app.
 function takePhoto() {
   choosePhoto(camera, 1);
   sessionStorage.setItem('photographing', '1');
+  saveNow();
 }
 camera.addEventListener('cancel', () => sessionStorage.removeItem('photographing'));
 // Android may close this page to free memory while the camera app is open. The photo cannot be
 // recovered then, but at least say what happened.
-window.addEventListener('load', () => {
+function explainLostPhoto() {
   if (!sessionStorage.getItem('photographing')) return;
   sessionStorage.removeItem('photographing');
   notice.textContent =
-    'Android closed this page while the camera was open, so the photo did not arrive. Take it with your camera app first, then use Import.';
-});
+    'Android closed this page while the camera was open, so the new photo did not arrive. Take it with your camera app first, then use Import.';
+}
 function choosePhoto(input, i) {
   input.value = '';
   input.onchange = () => {
-    if (input.files.length) load(i, input.files[0]);
+    const files = [...input.files];
+    if (files.length) (i ? addPhotos : loadReference)(files);
     sessionStorage.removeItem('photographing');
   };
   input.click();
@@ -39,79 +42,81 @@ async function decode(blob) {
     }
   }
 }
-async function load(i, blob) {
-  const id = ++task;
-  let c;
-  notice.textContent = '';
-  try {
-    const im = await decode(blob),
-      s = Math.min(1, 2400 / Math.max(im.width, im.height));
+async function readPhoto(blob) {
+  const im = await decode(blob),
+    s = Math.min(1, 2400 / Math.max(im.width, im.height)),
     c = canvas(Math.round(im.width * s), Math.round(im.height * s));
-    ctx(c).drawImage(im, 0, 0, c.width, c.height);
-    im.close?.();
+  ctx(c).drawImage(im, 0, 0, c.width, c.height);
+  im.close?.();
+  return c;
+}
+async function loadReference([blob]) {
+  const id = ++task;
+  notice.textContent = '';
+  statusText('Finding the picture…');
+  try {
+    const c = await readPhoto(blob);
+    if (id !== task) return;
+    const q = await Engine.run('corners', { im: data(c), support: 0.4 });
+    if (id !== task) return;
+    // Most puzzles are landscape and get photographed sideways to fill a phone held upright.
+    if (q && Vision.aspect(c, q) < 1) q.push(q.shift());
+    const flat = q && (await Engine.run('rectify', { im: data(c), quad: q }));
+    if (id !== task) return;
+    if (!flat) {
+      refresh();
+      edit(0, keep(c));
+      return;
+    }
+    useReference(toCanvas(flat), keep(c), q);
+    notice.textContent = 'Picture cropped and straightened. Use Transform to rotate or adjust.';
   } catch (e) {
     console.error(e);
+    refresh();
     notice.textContent = 'Could not read photo. Try JPEG or PNG.';
+  }
+}
+function clearSample() {
+  if (!example) return;
+  example = false;
+  reference = null;
+  sheets = [];
+  pieces = [];
+  current = -1;
+  moving = boxing = false;
+  zoom(0);
+}
+// Whenever there is a reference and a photo of pieces, matching starts by itself.
+function useReference(flat, raw, q) {
+  clearSample();
+  reference = { flat: keep(flat), raw, corners: q };
+  // Placements belong to the picture they were made on.
+  for (const p of pieces) Object.assign(p, { pose: null, auto: null, edited: false });
+  moving = false;
+  zoom(0);
+  refresh();
+  run();
+}
+// i: 0 for the reference, 1 for the photo on show. raw: a new reference that needs corners.
+async function edit(i, raw) {
+  target = i ? sheet() : reference;
+  if (!raw && !target) return pick(i);
+  side = i;
+  source = raw || target.raw;
+  try {
+    src = await pixels(source);
+  } catch (e) {
+    console.error(e);
+    notice.textContent = 'Could not open this photo.';
     return;
   }
-  if (id !== task) return;
-  statusText(i ? 'Finding pieces…' : 'Finding the picture…');
-  try {
-    if (i) {
-      const view = await Engine.run('prepare', { im: data(c), separation: separation() });
-      if (id !== task) return;
-      use(1, toCanvas(view.image), c, view.quad);
-      if (view.how !== 'none')
-        notice.textContent =
-          (view.how === 'mat' ? 'Straightened to the mat.' : 'Perspective corrected from the size of the pieces.') +
-          ' Use Transform to adjust.';
-    } else {
-      const q = await Engine.run('corners', { im: data(c), support: 0.4 });
-      if (id !== task) return;
-      // Most puzzles are landscape and get photographed sideways to fill a phone held upright.
-      if (q && Vision.aspect(c, q) < 1) q.push(q.shift());
-      const flat = q && (await Engine.run('rectify', { im: data(c), quad: q }));
-      if (id !== task) return;
-      if (!flat) {
-        statusText('');
-        edit(0, c);
-        return;
-      }
-      use(0, toCanvas(flat), c, q);
-      notice.textContent = 'Picture cropped and straightened. Use Transform to rotate or adjust.';
-    }
-  } catch (e) {
-    console.error(e);
-    statusText('Could not process image. Try a smaller crop.');
-  }
-}
-// Put a straightened photo in place. Whenever both photos are there, matching starts by itself.
-function use(i, flat, source, q) {
-  if (example && source !== raw[i]) {
-    example = false;
-    photos = [];
-    raw = [];
-    corners = [];
-    pieces = [];
-    for (let k = 0; k < 2; k++) $('sample' + k).hidden = true;
-  }
-  photos[i] = flat;
-  raw[i] = source;
-  corners[i] = q;
-  zoom(0);
-  segment();
-}
-function edit(i, c) {
-  if (!c && !raw[i]) return pick(i);
-  src = c || raw[i];
-  side = i;
   heading.textContent = i ? 'Straighten loose pieces' : 'Straighten reference';
   ratio.value = '';
   hint.textContent = '';
   dialog.showModal();
-  if (c) autoCorners();
+  if (raw) autoCorners();
   else {
-    quad = structuredClone(corners[i]);
+    quad = structuredClone(target.corners);
     showQuad();
   }
 }
@@ -204,10 +209,11 @@ async function apply() {
   }
   const id = ++task,
     i = side,
-    source = src,
+    s = target,
+    raw = source,
     q = structuredClone(quad);
   try {
-    const flat = await Engine.run('rectify', { im: data(source), quad: q, ratio: +ratio.value });
+    const flat = await Engine.run('rectify', { im: data(src), quad: q, ratio: +ratio.value });
     if (id !== task) return;
     if (!flat) {
       hint.textContent = 'Selection too small';
@@ -215,7 +221,12 @@ async function apply() {
     }
     dialog.close();
     notice.textContent = '';
-    use(i, toCanvas(flat), source, q);
+    const c = toCanvas(flat);
+    if (!i) useReference(c, raw, q);
+    else if (sheets.includes(s)) {
+      Object.assign(s, { flat: keep(c), corners: q });
+      segment(s);
+    }
   } catch (e) {
     console.error(e);
     hint.textContent = 'Could not process image. Try a smaller crop.';

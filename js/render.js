@@ -1,19 +1,24 @@
 // Drawing the reference board and the photo of pieces.
-function label(g, x, y, n, r) {
+// Canvas pixels per screen pixel, so labels stay readable at any photo size.
+const density = c => Math.max(c.width / (c.clientWidth || 600), c.height / (c.clientHeight || 450));
+// A piece's name in a pill of the given height, in the color of its set.
+function label(g, x, y, p, h, faint) {
+  const text = nameOf(p);
   g.save();
   g.translate(x, y);
-  g.fillStyle = n === current ? '#e75427' : '#105e55';
+  g.font = 'bold ' + h * 0.72 + 'px system-ui';
+  const w = Math.max(h, g.measureText(text).width + h * 0.5);
+  g.fillStyle = p === pieces[current] ? '#e75427' : faint ? '#66736f' : colorOf(p.sheet);
   g.strokeStyle = 'white';
-  g.lineWidth = r * 0.12;
+  g.lineWidth = h * 0.08;
   g.beginPath();
-  g.arc(0, 0, r, 0, pi * 2);
+  g.roundRect(-w / 2, -h / 2, w, h, h / 2);
   g.fill();
   g.stroke();
   g.fillStyle = 'white';
-  g.font = 'bold ' + r + 'px system-ui';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(n + 1, 0, 0);
+  g.fillText(text, 0, h * 0.04);
   g.restore();
 }
 // Trace mask boundaries in piece coordinates. Cache edges between repaints.
@@ -101,26 +106,30 @@ function adjacency() {
     }
   });
 }
+const paths = new WeakMap();
 function outline(g, p, width) {
   g.save();
-  g.beginPath();
   g.lineCap = 'round';
   g.translate(p.x, p.y);
-  for (const [x, y, u, v] of silhouette(p)) {
-    g.moveTo(x, y);
-    g.lineTo(u, v);
+  let path = paths.get(p.img);
+  if (!path) {
+    paths.set(p.img, (path = new Path2D()));
+    for (const [x, y, u, v] of silhouette(p)) {
+      path.moveTo(x, y);
+      path.lineTo(u, v);
+    }
   }
   g.strokeStyle = '#102126cf';
   g.lineWidth = width * 1.65;
-  g.stroke();
+  g.stroke(path);
   g.strokeStyle = p.tint;
   g.lineWidth = width;
-  g.stroke();
+  g.stroke(path);
   g.restore();
 }
 function drawBoard(c, z, X, Y, show) {
   adjacency();
-  let ref = photos[0];
+  let ref = picture();
   c.width = ref?.width || 600;
   c.height = ref?.height || 400;
   let g = ctx(c);
@@ -129,9 +138,13 @@ function drawBoard(c, z, X, Y, show) {
   g.translate(c.width / (2 * z) - X, c.height / (2 * z) - Y);
   g.drawImage(ref, 0, 0);
   if (!show) return;
-  let r = (Math.max(c.width, c.height) * 0.021) / z;
+  const unit = density(c) / z,
+    h = 16 * unit;
   pieces.forEach(({ img, pose: p }, i) => {
     if (!p) return;
+    // With many photos most pieces are off screen when zoomed in.
+    const reach = Math.hypot(img.width, img.height) * p.s;
+    if (Math.abs(p.x - X) > c.width / (2 * z) + reach || Math.abs(p.y - Y) > c.height / (2 * z) + reach) return;
     g.save();
     g.translate(p.x, p.y);
     g.rotate(p.a);
@@ -143,28 +156,41 @@ function drawBoard(c, z, X, Y, show) {
     g.drawImage(img, x, y);
     g.shadowBlur = 0;
     g.translate(x, y);
-    outline(g, { ...pieces[i], x: 0, y: 0 }, (r * 0.18) / p.s);
+    outline(g, { ...pieces[i], x: 0, y: 0 }, ((i === current ? 2.6 : 1.6) * unit) / p.s);
     g.restore();
-    label(g, p.x, p.y, i, r);
   });
+  // Names go on top of every piece, the chosen one last.
+  const named = pieces.filter(p => p.pose && p !== pieces[current]);
+  if (pieces[current]?.pose) named.push(pieces[current]);
+  for (const p of named) label(g, p.pose.x, p.pose.y, p, h);
 }
 function paint() {
   drawBoard(board, Z, cx, cy, overlay.checked);
-  let c = photos[1];
+  const s = sheet(),
+    c = s?.flat.canvas;
+  if (s && !c)
+    pixels(s.flat)
+      .then(paint)
+      .catch(e => console.error(e));
   tray.width = c?.width || 400;
   tray.height = c?.height || 400;
   if (!c) return;
   let g = ctx(tray);
   g.drawImage(c, 0, 0);
-  let r = Math.max(c.width, c.height) * 0.031;
-  pieces.forEach(({ x, y, img }, i) => {
-    outline(g, pieces[i], r * (pieces[i].pose ? 0.17 : 0.1));
-    if (i === current) {
-      g.strokeStyle = '#ec612d';
-      g.lineWidth = r * 0.11;
-      g.strokeRect(x - 4, y - 4, img.width + 8, img.height + 8);
-    }
-    label(g, clamp(x, r, c.width - r), clamp(y, r, c.height - r), i, r);
+  const unit = density(tray),
+    h = 18 * unit;
+  pieces.forEach(({ x, y, img, sheet: owner }, i) => {
+    if (owner !== s) return;
+    const placed = !!pieces[i].pose;
+    outline(g, pieces[i], (i === current ? 3 : placed ? 2 : 1.4) * unit);
+    label(
+      g,
+      clamp(x + img.width / 2, h, c.width - h),
+      clamp(y + img.height / 2, h, c.height - h),
+      pieces[i],
+      h,
+      !placed
+    );
   });
   if (rect) {
     g.strokeStyle = '#ed6030';
@@ -174,11 +200,11 @@ function paint() {
 }
 // Show the reference at a magnification, centered on a point as far as its edges allow.
 function view(scale, x, y) {
-  const { width: w, height: h } = photos[0] || board;
+  const { width: w, height: h } = picture() || board;
   Z = clamp(scale, 1, 16);
   cx = clamp(x, w / (2 * Z), w - w / (2 * Z));
   cy = clamp(y, h / (2 * Z), h - h / (2 * Z));
-  percent.textContent = Math.round(Z * 100) + '%';
+  fit.hidden = Z === 1;
   if (view.queued) return;
   view.queued = true;
   requestAnimationFrame(() => {
@@ -191,7 +217,7 @@ function zoom(dir) {
 }
 function saveMap() {
   let c = canvas(1, 1),
-    im = photos[0];
+    im = picture();
   if (!im) return;
   drawBoard(c, 1, im.width / 2, im.height / 2, true);
   let a = document.createElement('a');
