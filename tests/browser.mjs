@@ -219,6 +219,9 @@ const steps = {
     await page.mouse.move(mid.x, mid.y);
     await page.mouse.wheel(0, -500);
     await page.waitForFunction(() => Z > 1.8);
+    await page.evaluate(() => (zoom(0), scrollTo(0, 0)));
+    await page.mouse.wheel(0, 200);
+    await page.waitForFunction(() => scrollY > 50 && Z === 1);
     assert.deepEqual(page.errors, []);
     await context.close();
   },

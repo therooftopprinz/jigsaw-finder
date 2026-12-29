@@ -309,7 +309,8 @@ board.onlostpointercapture = e => {
 board.addEventListener(
   'wheel',
   e => {
-    if (!photos[0]) return;
+    // Fully zoomed out, scrolling down belongs to the page.
+    if (!photos[0] || (Z === 1 && e.deltaY > 0)) return;
     e.preventDefault();
     const p = point(board, e);
     zoomAt(Z * 2 ** (-e.deltaY * (e.deltaMode ? 0.05 : 0.002)), onBoard(p), p);
