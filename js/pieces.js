@@ -139,14 +139,11 @@ function refresh() {
   outputs();
   paint();
 }
-function choose(i) {
+function choose(i, center = true) {
   current = i;
   moving = boxing = false;
   let v = pieces[i].pose;
-  if (v && Z > 1) {
-    cx = v.x;
-    cy = v.y;
-  }
+  if (center && v && Z > 1) view(Z, v.x, v.y);
   refresh();
   strip.children[i]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -217,47 +214,105 @@ tray.onpointerup = () => {
   if (w > 15 && h > 15) {
     let c = canvas(w, h);
     ctx(c).drawImage(photos[1], -x, -y);
-    pieces.push({ x, y, img: c });
+    const piece = { x, y, r: x + w, b: y + h, img: c };
+    pieces = Vision.readingOrder([...pieces, piece]);
     epoch++;
-    choose(pieces.length - 1);
+    choose(pieces.indexOf(piece));
   } else paint();
 };
-let pan;
-function boardEvent(e) {
-  let p = point(board, e),
-    x = cx + (p.x - board.width / 2) / Z,
-    y = cy + (p.y - board.height / 2) / Z;
-  if (moving && pieces[current]) {
-    let t = pieces[current];
-    t.pose = {
-      s: Math.min(1, (board.width * 0.2) / t.img.width),
-      a: 0,
-      ...t.pose,
-      x: clamp(x, 0, board.width),
-      y: clamp(y, 0, board.height),
-      n: 0
-    };
-    paint();
-  } else if (e.type === 'pointerdown') {
-    let i = pieces.findIndex(
-      t => t.pose && dist({ x, y }, t.pose) < Math.max((board.width * 0.024) / Z, t.img.width * t.pose.s * 0.4)
-    );
-    if (i >= 0) choose(i);
-    pan = { ...p, cx, cy };
-  } else if (pan && Z > 1) {
-    cx = clamp(pan.cx + (pan.x - p.x) / Z, 0, board.width);
-    cy = clamp(pan.cy + (pan.y - p.y) / Z, 0, board.height);
-    paint();
-  }
+// The reference: tap a piece to choose it, drag to pan, pinch, double-tap or scroll to zoom.
+// While placing manually, one finger moves the piece and two still zoom.
+const fingers = new Map();
+let gesture = null,
+  lastTap = null;
+const onBoard = p => ({ x: cx + (p.x - board.width / 2) / Z, y: cy + (p.y - board.height / 2) / Z });
+// Zoom so that image point `at` stays under canvas point `p`.
+const zoomAt = (scale, at, p) => {
+  const z = clamp(scale, 1, 16);
+  view(z, at.x - (p.x - board.width / 2) / z, at.y - (p.y - board.height / 2) / z);
+};
+function startGesture() {
+  const [a, b] = [...fingers.values()];
+  if (!a) return (gesture = null);
+  const p = b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : a;
+  gesture = { at: onBoard(p), spread: b ? Math.max(1, dist(a, b)) : 0, Z };
 }
+function dragPiece(p) {
+  const t = pieces[current],
+    { x, y } = onBoard(p);
+  t.pose = {
+    s: Math.min(1, (board.width * 0.2) / t.img.width),
+    a: 0,
+    ...t.pose,
+    x: clamp(x, 0, board.width),
+    y: clamp(y, 0, board.height),
+    n: 0
+  };
+  paint();
+}
+let tap = null;
 board.onpointerdown = e => {
+  if (!photos[0] || fingers.size > 1) return;
   board.setPointerCapture(e.pointerId);
-  boardEvent(e);
+  const p = point(board, e);
+  fingers.set(e.pointerId, p);
+  const placing = moving && pieces[current];
+  if (fingers.size === 1) {
+    tap = { x: e.clientX, y: e.clientY, before: placing && placing.pose };
+    if (placing) dragPiece(p);
+  } else {
+    // The first finger was the start of a pinch, not a placement.
+    if (tap && placing) {
+      placing.pose = tap.before;
+      paint();
+    }
+    tap = null;
+  }
+  startGesture();
 };
 board.onpointermove = e => {
-  if (board.hasPointerCapture(e.pointerId)) boardEvent(e);
+  if (!fingers.has(e.pointerId)) return;
+  const p = point(board, e);
+  fingers.set(e.pointerId, p);
+  if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 8) tap.moved = true;
+  if (gesture.spread) {
+    const [a, b] = [...fingers.values()];
+    zoomAt((gesture.Z * dist(a, b)) / gesture.spread, gesture.at, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  } else if (moving && pieces[current]) {
+    if (tap) dragPiece(p);
+  } else if (Z > 1 && (!tap || tap.moved)) zoomAt(Z, gesture.at, p);
 };
-board.onlostpointercapture = () => {
-  pan = null;
-  if (moving) refresh();
+board.onpointerup = e => {
+  const p = fingers.get(e.pointerId);
+  if (!p || !tap || tap.moved || moving) return;
+  const at = onBoard(p);
+  if (lastTap && e.timeStamp - lastTap.time < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+    lastTap = null;
+    if (Z > 1) zoom(0);
+    else zoomAt(4, at, p);
+    return;
+  }
+  lastTap = { time: e.timeStamp, x: e.clientX, y: e.clientY };
+  const i = pieces.findIndex(
+    t => t.pose && dist(at, t.pose) < Math.max((board.width * 0.024) / Z, t.img.width * t.pose.s * 0.4)
+  );
+  if (i >= 0) choose(i, false);
 };
+board.onlostpointercapture = e => {
+  fingers.delete(e.pointerId);
+  if (!fingers.size) {
+    if (moving && tap) refresh();
+    tap = null;
+  }
+  startGesture();
+};
+board.addEventListener(
+  'wheel',
+  e => {
+    if (!photos[0]) return;
+    e.preventDefault();
+    const p = point(board, e);
+    zoomAt(Z * 2 ** (-e.deltaY * (e.deltaMode ? 0.05 : 0.002)), onBoard(p), p);
+  },
+  { passive: false }
+);

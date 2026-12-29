@@ -108,6 +108,20 @@
     return src;
   }
 
+  // Left to right, then down. Pieces share a row when their centers differ by less than half a piece,
+  // since nobody lays them out perfectly straight.
+  function readingOrder(pieces) {
+    const height = pieces.map(p => p.b - p.y).sort((a, b) => a - b)[pieces.length >> 1];
+    const middle = p => (p.y + p.b) / 2;
+    const rows = [];
+    for (const p of pieces.slice().sort((a, b) => middle(a) - middle(b))) {
+      const row = rows.at(-1);
+      if (row && middle(p) - row.reduce((sum, q) => sum + middle(q), 0) / row.length < height * 0.5) row.push(p);
+      else rows.push([p]);
+    }
+    return rows.flatMap(row => row.sort((a, b) => a.x + a.r - b.x - b.r));
+  }
+
   // Returns {x, y, r, b, area, data} per piece: bounds plus RGBA pixels cut to its outline.
   function segment(im, separation, limit = 120) {
     const { width: w, height: h, data } = im;
@@ -222,8 +236,8 @@
     // Pieces of one puzzle are similar in size. Much smaller blobs are crumbs or marks.
     const sizes = found.map(p => p.area).sort((a, b) => b - a);
     const least = max((sizes[min(1, sizes.length - 1)] || 0) * 0.2, sizes[limit - 1] || 0);
-    return found.filter(p => p.area >= least).slice(0, limit);
+    return readingOrder(found.filter(p => p.area >= least).slice(0, limit));
   }
 
-  root.Vision = Object.assign(root.Vision || {}, { segment, surface });
+  root.Vision = Object.assign(root.Vision || {}, { segment, surface, readingOrder });
 })(globalThis);

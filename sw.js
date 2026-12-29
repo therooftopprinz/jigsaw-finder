@@ -18,6 +18,7 @@ const SHELL = [
   'js/engine.js',
   'js/state.js',
   'js/editor.js',
+  'js/camera.js',
   'js/render.js',
   'js/pieces.js',
   'js/sample.js'

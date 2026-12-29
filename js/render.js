@@ -172,15 +172,22 @@ function paint() {
     g.strokeRect(...rect);
   }
 }
+// Show the reference at a magnification, centered on a point as far as its edges allow.
+function view(scale, x, y) {
+  const { width: w, height: h } = photos[0] || board;
+  Z = clamp(scale, 1, 16);
+  cx = clamp(x, w / (2 * Z), w - w / (2 * Z));
+  cy = clamp(y, h / (2 * Z), h - h / (2 * Z));
+  percent.textContent = Math.round(Z * 100) + '%';
+  if (view.queued) return;
+  view.queued = true;
+  requestAnimationFrame(() => {
+    view.queued = false;
+    drawBoard(board, Z, cx, cy, overlay.checked);
+  });
+}
 function zoom(dir) {
-  Z = dir ? clamp(Z * 2 ** dir, 1, 16) : 1;
-  let c = photos[0];
-  if (c && (Z === 1 || !cx)) {
-    cx = c.width / 2;
-    cy = c.height / 2;
-  }
-  percent.textContent = Z * 100 + '%';
-  paint();
+  view(dir ? Z * 2 ** dir : 1, cx || 0, cy || 0);
 }
 function saveMap() {
   let c = canvas(1, 1),

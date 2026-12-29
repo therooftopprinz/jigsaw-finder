@@ -146,3 +146,25 @@ test('levels and crops to a rectangular mat', () => {
   view.quad.forEach((p, i) => assert.ok(Math.hypot(p.x - q[i].x, p.y - q[i].y) < 8));
   assert.equal(V.segment(V.rectify(im, view.quad, view.ratio), 29).length, 9);
 });
+
+test('numbers pieces left to right, then down, even in crooked rows', () => {
+  const found = V.segment(photo(reference).im, 29);
+  const { pieces } = photo(reference);
+  found.forEach((p, i) => assert.ok(Math.hypot((p.x + p.r) / 2 - pieces[i].px, (p.y + p.b) / 2 - pieces[i].py) < 25));
+  const at = (name, x, y) => ({ name, x, y, r: x + 100, b: y + 100 });
+  const crooked = [
+    at('c', 400, 5),
+    at('e', 210, 160),
+    at('a', 0, 30),
+    at('d', 10, 190),
+    at('b', 200, 0),
+    at('f', 420, 175)
+  ];
+  assert.equal(
+    V.readingOrder(crooked)
+      .map(p => p.name)
+      .join(''),
+    'abcdef'
+  );
+  assert.deepEqual(V.readingOrder([]), []);
+});

@@ -72,7 +72,12 @@ const steps = {
     };
     const files = [await png(reference, 60), await png(shot.im, 0)];
     assert.equal(await page.locator('#camera').getAttribute('capture'), 'environment');
-    await choose('button:has-text("Take photo")', files[1]);
+    // Without a camera, both ways to bring in a photo stay available.
+    await page.evaluate(() => (navigator.mediaDevices.getUserMedia = () => Promise.reject(Error('blocked'))));
+    await page.locator('button:has-text("Take photo")').click();
+    await page.locator('#cameraApp').waitFor();
+    assert.equal(await page.locator('#shutter').isVisible(), false);
+    await choose('#shoot button:has-text("Choose image")', files[1]);
     await page.waitForFunction(() => pieces.length === 9 && !photos[0]);
     await choose('article:first-child button:has-text("Photo")', files[0]);
     await page.waitForFunction(() => photos[0]);
@@ -101,6 +106,119 @@ const steps = {
     assert.ok((await page.evaluate(() => pieces.filter(p => p.pose).length)) >= 7, 'still matches when rotated');
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits the phone');
+    assert.deepEqual(page.errors, []);
+    await context.close();
+  },
+
+  async 'the in-page camera brings the photo in'() {
+    const context = await browser.newContext({ viewport: { width: 412, height: 860 }, serviceWorkers: 'block' });
+    for (const stills of [true, false]) {
+      const page = await open(context);
+      const shot = photo(picture());
+      await page.evaluate(
+        ([w, h, raw, stills]) => {
+          const c = canvas(w, h);
+          const im = new ImageData(
+            Uint8ClampedArray.from(atob(raw), c => c.charCodeAt(0)),
+            w,
+            h
+          );
+          setInterval(() => ctx(c).putImageData(im, 0, 0), 50);
+          window.cameraStream = c.captureStream(20);
+          navigator.mediaDevices.getUserMedia = async () => window.cameraStream;
+          if (!stills) window.ImageCapture = undefined;
+          else
+            window.ImageCapture = class {
+              getPhotoCapabilities = async () => ({
+                imageWidth: { min: 1, max: 9000 },
+                imageHeight: { min: 1, max: 9000 }
+              });
+              takePhoto = () => ((window.stillTaken = true), new Promise(r => c.toBlob(r)));
+            };
+        },
+        [shot.im.width, shot.im.height, Buffer.from(shot.im.data).toString('base64'), stills]
+      );
+      await page.locator('button:has-text("Take photo")').click();
+      await page.locator('#shutter:enabled').waitFor();
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', '-camera.png') });
+      await page.locator('#shutter').click();
+      await page.waitForFunction(() => !example && pieces.length === 9);
+      assert.equal(!!(await page.evaluate(() => window.stillTaken)), stills);
+      assert.equal(await page.locator('#shoot').evaluate(d => d.open), false);
+      assert.ok(
+        await page.evaluate(() => window.cameraStream.getTracks().every(t => t.readyState === 'ended')),
+        'camera off'
+      );
+      assert.deepEqual(page.errors, []);
+      await page.close();
+    }
+    await context.close();
+  },
+
+  async 'the reference zooms by pinch, double tap and wheel'() {
+    const context = await browser.newContext({
+      viewport: { width: 412, height: 860 },
+      hasTouch: true,
+      isMobile: true,
+      serviceWorkers: 'block'
+    });
+    const page = await open(context);
+    const cdp = await context.newCDPSession(page);
+    const box = await page.locator('#board').boundingBox();
+    const mid = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const touch = (type, ...points) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const state = () =>
+      page.evaluate(() => ({ Z, cx, cy, w: board.width, h: board.height, page: visualViewport.scale }));
+    const pinch = async (from, to) => {
+      await touch('touchStart', [mid.x - from, mid.y]);
+      await touch('touchStart', [mid.x - from, mid.y], [mid.x + from, mid.y]);
+      for (let i = 1; i <= 5; i++) {
+        const d = from + ((to - from) * i) / 5;
+        await touch('touchMove', [mid.x - d, mid.y], [mid.x + d, mid.y]);
+      }
+      await touch('touchEnd');
+    };
+    await pinch(30, 120);
+    let s = await state();
+    assert.ok(Math.abs(s.Z - 4) < 0.2, 'pinched to ' + s.Z);
+    assert.equal(s.page, 1, 'the page itself does not zoom');
+    assert.ok(Math.abs(s.cx - s.w / 2) < 8 && Math.abs(s.cy - s.h / 2) < 8, 'stays under the fingers');
+    // Drag to pan.
+    await touch('touchStart', [mid.x, mid.y]);
+    await touch('touchMove', [mid.x + 30, mid.y]);
+    await touch('touchMove', [mid.x + 60, mid.y]);
+    await touch('touchEnd');
+    const panned = await state();
+    assert.ok(panned.cx < s.cx - 20 && Math.abs(panned.cy - s.cy) < 3, 'panned');
+    await pinch(120, 20);
+    assert.equal((await state()).Z, 1, 'pinched back out');
+    // Double tap in and out.
+    for (const expected of [4, 1]) {
+      await page.waitForTimeout(400);
+      for (let i = 0; i < 2; i++) {
+        await touch('touchStart', [mid.x + 60, mid.y - 60]);
+        await touch('touchEnd');
+      }
+      assert.equal((await state()).Z, expected);
+    }
+    // A pinch while placing manually must not drop the piece under the first finger.
+    const pose = () => page.evaluate(() => JSON.stringify(pieces[current].pose));
+    await page.locator('#move').click();
+    await page.locator('#board').scrollIntoViewIfNeeded();
+    const moved = await page.locator('#board').boundingBox();
+    mid.y = moved.y + moved.height / 2;
+    const before = await pose();
+    await pinch(30, 60);
+    assert.equal(await pose(), before);
+    assert.ok((await state()).Z > 1.8);
+    await touch('touchStart', [mid.x + 40, mid.y]);
+    await touch('touchEnd');
+    assert.notEqual(await pose(), before, 'one finger still places');
+    await page.evaluate(() => zoom(0));
+    await page.mouse.move(mid.x, mid.y);
+    await page.mouse.wheel(0, -500);
+    await page.waitForFunction(() => Z > 1.8);
     assert.deepEqual(page.errors, []);
     await context.close();
   },
@@ -163,7 +281,8 @@ const steps = {
 };
 
 let failed = 0;
-for (const [name, step] of Object.entries(steps))
+// Pass part of a name to run only matching steps.
+for (const [name, step] of Object.entries(steps).filter(([n]) => n.includes(process.argv[2] || '')))
   try {
     const start = Date.now();
     const note = await step();
