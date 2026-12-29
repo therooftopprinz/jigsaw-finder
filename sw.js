@@ -21,6 +21,7 @@ const SHELL = [
   'js/editor.js',
   'js/sheets.js',
   'js/matching.js',
+  'js/viewer.js',
   'js/render.js',
   'js/pieces.js',
   'js/sample.js',

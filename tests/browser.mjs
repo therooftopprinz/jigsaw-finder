@@ -144,6 +144,33 @@ const steps = {
     assert.ok(await fits(), 'reference above, set below, no scrolling');
     await page.setViewportSize({ width: 360, height: 560 });
     assert.ok(await fits(), 'also on a small phone');
+    await page.setViewportSize({ width: 320, height: 330 });
+    // Nothing scrolls the page, whatever is swiped.
+    const touch = await context.newCDPSession(page);
+    for (const id of ['tray', 'status', 'match', 'sheetList', 'count']) {
+      const at = await page.evaluate(id => {
+        const b = document.getElementById(id).getBoundingClientRect();
+        return [b.left + b.width / 2, b.top + b.height / 2];
+      }, id);
+      if (!at[0]) continue;
+      for (const [type, dy] of [['touchStart', 0], ['touchMove', -40], ['touchMove', -120], ['touchEnd']])
+        await touch.send('Input.dispatchTouchEvent', {
+          type,
+          touchPoints: type === 'touchEnd' ? [] : [{ x: at[0], y: Math.max(1, at[1] + dy) }]
+        });
+      await page.mouse.move(...at);
+      await page.mouse.wheel(0, 200);
+    }
+    await page.evaluate(() => scrollTo(0, 200));
+    assert.deepEqual(
+      await page.evaluate(() => [scrollY, document.body.scrollTop, visualViewport.scale]),
+      [0, 0, 1],
+      'the page is locked'
+    );
+    const heights = await page.evaluate(() =>
+      [...document.querySelectorAll('main button')].filter(b => b.offsetHeight).map(b => b.offsetHeight)
+    );
+    assert.ok(Math.max(...heights) <= 32, 'compact buttons: ' + heights);
     assert.deepEqual(page.errors, []);
     await context.close();
   },
@@ -269,7 +296,7 @@ const steps = {
     await context.close();
   },
 
-  async 'the reference zooms by pinch, double tap and wheel'() {
+  async 'both views zoom by pinch, double tap and wheel'() {
     const context = await browser.newContext({
       viewport: { width: 412, height: 860 },
       hasTouch: true,
@@ -278,12 +305,20 @@ const steps = {
     });
     const page = await open(context);
     const cdp = await context.newCDPSession(page);
-    const box = await page.locator('#board').boundingBox();
-    const mid = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    let view, mid;
+    const look = async id => {
+      view = id;
+      const box = await page.locator('#' + id).boundingBox();
+      mid = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
     const touch = (type, ...points) =>
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
     const state = () =>
-      page.evaluate(() => ({ Z, cx, cy, w: board.width, h: board.height, page: visualViewport.scale }));
+      page.evaluate(id => {
+        const { Z, cx, cy } = id === 'board' ? boardView : trayView,
+          c = document.getElementById(id);
+        return { Z, cx, cy, w: c.width, h: c.height, page: visualViewport.scale };
+      }, view);
     const pinch = async (from, to) => {
       await touch('touchStart', [mid.x - from, mid.y]);
       await touch('touchStart', [mid.x - from, mid.y], [mid.x + from, mid.y]);
@@ -293,36 +328,37 @@ const steps = {
       }
       await touch('touchEnd');
     };
-    await pinch(30, 120);
-    let s = await state();
-    assert.ok(Math.abs(s.Z - 4) < 0.2, 'pinched to ' + s.Z);
-    assert.equal(s.page, 1, 'the page itself does not zoom');
-    assert.ok(Math.abs(s.cx - s.w / 2) < 8 && Math.abs(s.cy - s.h / 2) < 8, 'stays under the fingers');
-    // Drag to pan.
-    await touch('touchStart', [mid.x, mid.y]);
-    await touch('touchMove', [mid.x + 30, mid.y]);
-    await touch('touchMove', [mid.x + 60, mid.y]);
-    await touch('touchEnd');
-    const panned = await state();
-    assert.ok(panned.cx < s.cx - 20 && Math.abs(panned.cy - s.cy) < 3, 'panned');
-    await pinch(120, 20);
-    assert.equal((await state()).Z, 1, 'pinched back out');
-    // Double tap in and out.
-    for (const expected of [4, 1]) {
-      await page.waitForTimeout(400);
-      for (let i = 0; i < 2; i++) {
-        await touch('touchStart', [mid.x + 60, mid.y - 60]);
-        await touch('touchEnd');
+    for (const id of ['board', 'tray']) {
+      await look(id);
+      await pinch(30, 120);
+      const s = await state();
+      assert.ok(Math.abs(s.Z - 4) < 0.2, 'pinched to ' + s.Z);
+      assert.equal(s.page, 1, 'the page itself does not zoom');
+      assert.ok(Math.abs(s.cx - s.w / 2) < 8 && Math.abs(s.cy - s.h / 2) < 8, 'stays under the fingers');
+      // Drag to pan.
+      await touch('touchStart', [mid.x, mid.y]);
+      await touch('touchMove', [mid.x + 30, mid.y]);
+      await touch('touchMove', [mid.x + 60, mid.y]);
+      await touch('touchEnd');
+      const panned = await state();
+      assert.ok(panned.cx < s.cx - 20 && Math.abs(panned.cy - s.cy) < 3, 'panned');
+      await pinch(120, 20);
+      assert.equal((await state()).Z, 1, 'pinched back out');
+      // Double tap in and out.
+      for (const expected of [4, 1]) {
+        await page.waitForTimeout(400);
+        for (let i = 0; i < 2; i++) {
+          await touch('touchStart', [mid.x + 60, mid.y - 60]);
+          await touch('touchEnd');
+        }
+        assert.equal((await state()).Z, expected);
       }
-      assert.equal((await state()).Z, expected);
     }
     // A pinch while placing manually must not drop the piece under the first finger.
     const pose = () => page.evaluate(() => JSON.stringify(pieces[current].pose));
     await tap(page, 'A1');
     await page.locator('#move').click();
-    await page.locator('#board').scrollIntoViewIfNeeded();
-    const moved = await page.locator('#board').boundingBox();
-    mid.y = moved.y + moved.height / 2;
+    await look('board');
     const before = await pose();
     await pinch(30, 60);
     assert.equal(await pose(), before);
@@ -330,10 +366,43 @@ const steps = {
     await touch('touchStart', [mid.x + 40, mid.y]);
     await touch('touchEnd');
     assert.notEqual(await pose(), before, 'one finger still places');
-    await page.evaluate(() => zoom(0));
+    // With the reference zoomed out, zoom in on the set and pick a piece on the reference: the set goes to it.
+    await page.evaluate(() => (boardView.fit(), choose(-1), trayView.show(4, 0, 0)));
+    const a5 = await page.evaluate(() => {
+      const p = pieces[4].pose,
+        b = board.getBoundingClientRect(),
+        k = Math.min(b.width / board.width, b.height / board.height);
+      return [b.left + b.width / 2 + (p.x - board.width / 2) * k, b.top + b.height / 2 + (p.y - board.height / 2) * k];
+    });
+    await page.waitForTimeout(400);
+    await page.touchscreen.tap(...a5);
+    await look('tray');
+    const there = await state();
+    assert.equal(there.Z, 4);
+    const piece = await page.evaluate(() => [current, pieces[4].x, pieces[4].r, pieces[4].y, pieces[4].b]);
+    assert.equal(piece[0], 4);
+    assert.ok(there.cx > piece[1] && there.cx < piece[2] && there.cy > piece[3] && there.cy < piece[4], 'at the piece');
+    // Box a missed piece while zoomed in: it lands where it was drawn.
+    await page.evaluate(() => {
+      sheet().pieces.splice(4, 1);
+      choose(-1);
+      manualBox();
+    });
+    await look('tray');
+    await touch('touchStart', [mid.x - 90, mid.y - 90]);
+    await touch('touchMove', [mid.x, mid.y]);
+    await touch('touchMove', [mid.x + 90, mid.y + 90]);
+    await touch('touchEnd');
+    const boxed = await page.evaluate(() => [pieces.length, pieces[current].x, pieces[current].r]);
+    assert.equal(boxed[0], 6);
+    assert.ok(boxed[1] < there.cx && boxed[2] > there.cx && boxed[2] - boxed[1] < there.w / 4, 'boxed ' + boxed);
+    await page.locator('#fitSet').click();
+    assert.equal((await state()).Z, 1);
+    await page.evaluate(() => boardView.fit());
+    await look('board');
     await page.mouse.move(mid.x, mid.y);
     await page.mouse.wheel(0, -500);
-    await page.waitForFunction(() => Z > 1.8);
+    await page.waitForFunction(() => boardView.Z > 1.8);
     assert.deepEqual(page.errors, []);
     await context.close();
   },

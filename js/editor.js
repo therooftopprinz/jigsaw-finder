@@ -84,7 +84,7 @@ function clearSample() {
   pieces = [];
   current = -1;
   moving = boxing = false;
-  zoom(0);
+  boardView.fit();
 }
 // Whenever there is a reference and a photo of pieces, matching starts by itself.
 function useReference(flat, raw, q) {
@@ -93,7 +93,7 @@ function useReference(flat, raw, q) {
   // Placements belong to the picture they were made on.
   for (const p of pieces) Object.assign(p, { pose: null, auto: null, edited: false });
   moving = false;
-  zoom(0);
+  boardView.fit();
   refresh();
   run();
 }

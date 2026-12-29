@@ -26,9 +26,6 @@ let reference = null,
   moving = false,
   boxing = false,
   busy = 0,
-  Z = 1,
-  cx,
-  cy,
   example = true,
   task = 0;
 // The corner editor and the area being selected.

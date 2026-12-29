@@ -165,55 +165,47 @@ function drawBoard(c, z, X, Y, show) {
   for (const p of named) label(g, p.pose.x, p.pose.y, p, h);
 }
 function paint() {
+  paintBoard();
+  paintTray();
+}
+function paintBoard() {
+  const { Z, cx, cy } = boardView;
   drawBoard(board, Z, cx, cy, overlay.checked);
+}
+let painted = null;
+function paintTray() {
   const s = sheet(),
     c = s?.flat.canvas;
   if (s && !c)
     pixels(s.flat)
-      .then(paint)
+      .then(paintTray)
       .catch(e => console.error(e));
   tray.width = c?.width || 400;
   tray.height = c?.height || 400;
+  // Another photo starts fully in view.
+  if (painted !== c) {
+    painted = c;
+    trayView.fit();
+  }
   if (!c) return;
-  let g = ctx(tray);
-  g.drawImage(c, 0, 0);
-  const unit = density(tray),
+  const g = ctx(tray),
+    { Z, cx, cy } = trayView,
+    unit = density(tray) / Z,
     h = 18 * unit;
-  pieces.forEach(({ x, y, img, sheet: owner }, i) => {
-    if (owner !== s) return;
-    const placed = !!pieces[i].pose;
-    outline(g, pieces[i], (i === current ? 3 : placed ? 2 : 1.4) * unit);
-    label(
-      g,
-      clamp(x + img.width / 2, h, c.width - h),
-      clamp(y + img.height / 2, h, c.height - h),
-      pieces[i],
-      h,
-      !placed
-    );
+  g.scale(Z, Z);
+  g.translate(c.width / (2 * Z) - cx, c.height / (2 * Z) - cy);
+  g.drawImage(c, 0, 0);
+  pieces.forEach((p, i) => {
+    if (p.sheet !== s) return;
+    const { x, y, img, pose } = p;
+    outline(g, p, (i === current ? 3 : pose ? 2 : 1.4) * unit);
+    label(g, clamp(x + img.width / 2, h, c.width - h), clamp(y + img.height / 2, h, c.height - h), p, h, !pose);
   });
   if (rect) {
     g.strokeStyle = '#ed6030';
-    g.lineWidth = 3;
+    g.lineWidth = 2 * unit;
     g.strokeRect(...rect);
   }
-}
-// Show the reference at a magnification, centered on a point as far as its edges allow.
-function view(scale, x, y) {
-  const { width: w, height: h } = picture() || board;
-  Z = clamp(scale, 1, 16);
-  cx = clamp(x, w / (2 * Z), w - w / (2 * Z));
-  cy = clamp(y, h / (2 * Z), h - h / (2 * Z));
-  fit.hidden = Z === 1;
-  if (view.queued) return;
-  view.queued = true;
-  requestAnimationFrame(() => {
-    view.queued = false;
-    drawBoard(board, Z, cx, cy, overlay.checked);
-  });
-}
-function zoom(dir) {
-  view(dir ? Z * 2 ** dir : 1, cx || 0, cy || 0);
 }
 function saveMap() {
   let c = canvas(1, 1),

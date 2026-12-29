@@ -129,7 +129,7 @@ function demo() {
   shown = 0;
   current = -1;
   overlay.checked = true;
-  zoom(0);
+  boardView.fit();
   segment(sheets[0]);
 }
 async function trySample() {

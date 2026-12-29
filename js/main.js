@@ -2,7 +2,7 @@
 let started = false;
 (async () => {
   if (await restoreWork()) {
-    zoom(0);
+    boardView.fit();
     refresh();
     // Finish whatever closing the app interrupted.
     for (const s of sheets)
