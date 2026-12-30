@@ -91,7 +91,7 @@ function useReference(flat, raw, q) {
   clearSample();
   reference = { flat: keep(flat), raw, corners: q };
   // Placements belong to the picture they were made on.
-  for (const p of pieces) Object.assign(p, { pose: null, auto: null, edited: false });
+  for (const p of pieces) Object.assign(p, { pose: null, auto: null, spots: null, edited: false });
   moving = false;
   boardView.fit();
   refresh();

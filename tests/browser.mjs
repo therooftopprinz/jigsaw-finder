@@ -539,6 +539,82 @@ const steps = {
     assert.deepEqual([(await taken()).pose.x, (await taken()).edited], [600, true]);
     await page.locator('button[aria-label="Undo edits"]').click();
     assert.equal((await taken()).pose, null);
+    // Next to a placed piece, the nearer one counts.
+    const nearer = await page.evaluate(() => {
+      const o = pieces.find(p => p.pose),
+        p = pieces[current],
+        saved = p.spots,
+        { x, y } = o.pose;
+      p.spots = [{ x: x + 40, y, s: 0.6, a: 0 }];
+      const result = [!nearestSpot({ x, y }), nearestSpot({ x: x + 38, y }) === p.spots[0]];
+      p.spots = saved;
+      return result;
+    });
+    assert.deepEqual(nearer, [true, true]);
+    // A piece placed by hand before it was compared gets its turn once that is undone.
+    const undone = await page.evaluate(async () => {
+      const p = pieces[current];
+      Object.assign(p, { spots: null, edited: true, pose: { x: 100, y: 100, s: 0.6, a: 0, n: 0 } });
+      restore();
+      await seeking;
+      return { x: p.pose?.x, y: p.pose?.y };
+    });
+    assert.ok(Math.hypot(undone.x - before.x, undone.y - before.y) < 6, 'compared after undo');
+    // A piece that turns up while its set is being compared is not forgotten.
+    const late = await page.evaluate(async () => {
+      const s = sheets[0],
+        [p, q] = s.pieces.filter(p => p.pose);
+      s.pieces = s.pieces.filter(p => p !== q);
+      p.pose = p.auto = p.spots = q.pose = q.auto = q.spots = null;
+      s.sought = false;
+      const first = seek();
+      while (!busy) await new Promise(r => setTimeout(r));
+      await new Promise(r => setTimeout(r, 50));
+      s.pieces.push(q);
+      sync();
+      await first;
+      const open = !s.sought;
+      await seek();
+      return [open, s.sought, !!p.pose, !!(q.pose || q.spots)];
+    });
+    assert.deepEqual(late, [true, true, true, true]);
+    // Two pieces that want the same place: one gets it, and it is not offered to the other.
+    const rivals = await page.evaluate(async () => {
+      const s = sheets[0],
+        p = s.pieces.find(p => p.pose && !p.edited),
+        twin = { ...p, body: null };
+      p.pose = p.auto = p.spots = twin.pose = twin.auto = twin.spots = null;
+      s.pieces.push(twin);
+      s.sought = false;
+      sync();
+      await seek();
+      const winner = p.pose ? p : twin,
+        loser = p.pose ? twin : p;
+      const result = [!!winner.pose, !!loser.pose, (loser.spots || []).some(t => dist(t, winner.pose) < 20)];
+      s.pieces.pop();
+      p.pose = p.auto = winner.pose;
+      refresh();
+      return result;
+    });
+    assert.deepEqual(rivals, [true, false, false]);
+    // Suggestions belong to the reference they were made on.
+    const stale = await page.evaluate(() => {
+      const p = pieces[0];
+      Object.assign(p, { pose: null, auto: null, spots: [{ x: 9, y: 9, s: 1, a: 0 }] });
+      useReference(picture(), reference.raw, reference.corners);
+      return p.spots;
+    });
+    assert.equal(stale, null);
+    await page.waitForFunction(() => reference.cut?.grid && sheets[0].sought && !busy, null, { timeout: 60000 });
+    await page.evaluate(() => {
+      const p = pieces[0];
+      p.pose = p.auto = null;
+      p.spots = [
+        { x: 200, y: 200, s: 0.6, a: 0 },
+        { x: 600, y: 400, s: 0.6, a: 1 }
+      ];
+      refresh();
+    });
     // What was learned about the cut survives closing the app.
     await page.evaluate(() => saveNow());
     await page.reload();

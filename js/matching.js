@@ -99,9 +99,10 @@ async function seekPlaces(s, ref) {
   refresh();
   try {
     await learn();
-    const scale = await scaleOf(s),
+    const all = s.pieces.slice(),
+      scale = await scaleOf(s),
       single = [];
-    for (const p of s.pieces) if ((await bodyOf(p)).size * scale < known.size * 1.2) single.push(p);
+    for (const p of all) if ((await bodyOf(p)).size * scale < known.size * 1.2) single.push(p);
     const taken = single.filter(p => p.pose).map(p => Vision.spot(p.body, p.pose)),
       left = single.filter(p => !p.pose && !p.spots);
     let done = 0;
@@ -127,7 +128,11 @@ async function seekPlaces(s, ref) {
       taken.push(at);
       p.pose = p.auto = pose;
     }
-    s.sought = true;
+    for (const p of left)
+      if (!p.pose)
+        p.spots = p.spots?.filter(spot => !taken.some(t => dist(t, Vision.spot(p.body, spot)) < known.size * 0.4));
+    // A piece selected by hand in the meantime still needs its turn.
+    s.sought = s.pieces.every(p => all.includes(p));
     save();
   } finally {
     busy--;

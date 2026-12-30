@@ -78,10 +78,14 @@ function choose(i, tapped) {
 // Likely places of the chosen piece while the app is not sure about it, to pick one by hand.
 const spotsOf = p => (p?.spots && (!p.pose || p.edited) ? p.spots : []);
 function nearestSpot(at) {
-  const reach = Math.max((board.width * 0.03) / boardView.Z, (reference?.cut?.size || 0) * 0.5);
-  return spotsOf(pieces[current])
-    .filter(s => dist(at, s) < reach && dist(s, pieces[current].pose || { x: -1e9, y: 0 }) > 4)
-    .sort((a, b) => dist(at, a) - dist(at, b))[0];
+  const p = pieces[current],
+    size = reference?.cut?.size || 0,
+    reach = Math.max((board.width * 0.03) / boardView.Z, size * 0.5),
+    spot = spotsOf(p)
+      .filter(s => dist(at, s) < reach && (!p.pose || dist(s, p.pose) > 4))
+      .sort((a, b) => dist(at, a) - dist(at, b))[0];
+  // A tap on a placed piece next to it means that piece.
+  if (spot && !pieces.some(o => o.pose && dist(at, o.pose) + size * 0.3 < dist(at, spot))) return spot;
 }
 function takeSpot(spot) {
   const p = pieces[current];
@@ -116,6 +120,11 @@ function restore() {
   p.pose = p.auto;
   p.edited = false;
   moving = false;
+  // It was not compared with the grid while it had a place.
+  if (!p.pose && !p.spots && p.sheet.matched) {
+    p.sheet.sought = false;
+    seek();
+  }
   refresh();
 }
 function removePiece() {
