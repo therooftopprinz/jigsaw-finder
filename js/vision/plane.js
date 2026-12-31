@@ -264,6 +264,7 @@
     const { G, J } = projection(q);
     const src = im.data;
     const out = new Uint8ClampedArray(w * h * 4);
+    let padded = false;
     for (let y = 0, t = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
         const u = (x + 0.5) / w,
@@ -271,8 +272,17 @@
           z = 1 + G * u + J * v;
         const f = (u * (1 + G)) / z,
           g = (v * (1 + J)) / z;
-        let px = min(im.width - 1.001, max(0, a.x + f * (b.x - a.x) + g * (d.x - a.x) - 0.5));
-        let py = min(im.height - 1.001, max(0, a.y + f * (b.y - a.y) + g * (d.y - a.y) - 0.5));
+        // Leveling a tilted photo leaves wedges outside the camera footprint.
+        // Never extend a partial puzzle assembly into those wedges.
+        const sx = a.x + f * (b.x - a.x) + g * (d.x - a.x);
+        const sy = a.y + f * (b.y - a.y) + g * (d.y - a.y);
+        if (!(sx >= 0 && sy >= 0 && sx < im.width && sy < im.height)) {
+          padded = true;
+          t += 4;
+          continue;
+        }
+        let px = min(im.width - 1.001, max(0, sx - 0.5));
+        let py = min(im.height - 1.001, max(0, sy - 0.5));
         let j = 4 * (floor(py) * im.width + floor(px));
         let k = j + 4 * im.width;
         px %= 1;
@@ -281,7 +291,7 @@
           out[t++] = (src[j] * (1 - px) + src[j + 4] * px) * (1 - py) + (src[k] * (1 - px) + src[k + 4] * px) * py;
         out[t++] = 255;
       }
-    return { width: w, height: h, data: out };
+    return { width: w, height: h, data: out, padded };
   }
 
   const box = p => [
@@ -294,7 +304,12 @@
   // The level view of a plane that holds all points: its corners in the photo and width / height.
   function facing(im, n, points) {
     const view = level(im, n);
-    const at = points.map(view.to);
+    // If detections run off the photo, their boxes can omit a whole joined
+    // section. Keep the camera footprint when the horizon is safely outside it.
+    const edge = points.some(p => p.x <= 2 || p.y <= 2 || p.x >= im.width - 3 || p.y >= im.height - 3);
+    const corners = frame(im);
+    const safe = corners.every(p => dot(n, ray(im, p)) > FOCAL * max(im.width, im.height) * 0.4);
+    const at = (edge && safe ? corners : points).map(view.to);
     let x0 = min(...at.map(p => p.x));
     let y0 = min(...at.map(p => p.y));
     let x1 = max(...at.map(p => p.x));

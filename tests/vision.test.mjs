@@ -469,3 +469,19 @@ test('numbers pieces left to right, then down, even in crooked rows', () => {
   );
   assert.deepEqual(V.readingOrder([]), []);
 });
+
+test('rectification leaves missing camera pixels empty and retains a clipped assembly', () => {
+  const w = 320, h = 240;
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      data.set(x >= 202 && y >= 55 && y < 184 ? [205, 45, 25, 255] : [175, 175, 175, 255], (y * w + x) * 4);
+  const im = { width: w, height: h, data };
+  const quad = V.frame(im).map(p => ({ x: p.x * 1.25 - 40, y: p.y }));
+  const flat = V.rectify(im, quad, 400 / 240);
+  assert.equal(flat.data[4 * (120 * 400 + 359) + 3], 255);
+  assert.equal(flat.data[4 * (120 * 400 + 360) + 3], 0);
+  const pieces = V.segment(flat, 29);
+  assert.equal(pieces.length, 1);
+  assert.ok(pieces[0].r >= 355 && pieces[0].r < 360);
+});

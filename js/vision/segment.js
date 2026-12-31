@@ -31,6 +31,7 @@
       for (let i = 0; i < 64; i++) {
         const x = floor(((i + 0.5) * w) / 64);
         const y = floor(((j + 0.5) * h) / 64);
+        if (!data[(y * w + x) * 4 + 3]) continue;
         // Average a few pixels, so patterns and camera noise do not blur the choice of color.
         const c = [0, 0, 0];
         let n = 0;
@@ -831,7 +832,21 @@
   function segment(im, separation, limit = 120) {
     const { width: w, height: h, data } = im;
     const N = w * h;
-    const solid = stand(im, separation);
+    // Transparent margins are outside the photograph. Give the color filters a
+    // neutral surface there, then exclude those pixels from every component.
+    let input = im;
+    for (let j = 3; j < data.length; j += 4) {
+      if (data[j]) continue;
+      const [color] = commonColors(sample(im), 1);
+      if (!color) return [];
+      const pixels = new Uint8ClampedArray(data);
+      for (; j < pixels.length; j += 4)
+        if (!pixels[j]) pixels.set(color, j - 3);
+      input = { width: w, height: h, data: pixels };
+      break;
+    }
+    const solid = stand(input, separation);
+    if (input !== im) for (let i = 0; i < N; i++) if (!data[i * 4 + 3]) solid[i] = 0;
     const queue = new Int32Array(N);
     // Fill holes: anything the frame edge cannot reach belongs to a piece.
     let head = 0;
@@ -843,6 +858,7 @@
         queue[end++] = i;
       }
     };
+    if (input !== im) for (let i = 0; i < N; i++) if (!data[i * 4 + 3]) visit(i);
     for (let x = 0; x < w; x++) (visit(x), visit(N - 1 - x));
     for (let y = 0; y < h; y++) (visit(y * w), visit(y * w + w - 1));
     while (head < end) {

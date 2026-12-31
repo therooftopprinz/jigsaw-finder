@@ -10,6 +10,7 @@ const $ = id => document.getElementById(id),
 const frame = c => Vision.frame(c);
 const toCanvas = im => {
   const c = canvas(im.width, im.height);
+  if (im.padded) c.padded = true;
   ctx(c).putImageData(new ImageData(im.data, im.width, im.height), 0, 0);
   return c;
 };

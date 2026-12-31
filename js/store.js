@@ -4,7 +4,7 @@
 // form, and big canvases are dropped once it exists: a few full photos would otherwise fill a
 // phone's memory. pixels() brings them back.
 let pictures = 0;
-const keep = (canvas, type = 'image/jpeg') => ({
+const keep = (canvas, type = canvas.padded ? 'image/png' : 'image/jpeg') => ({
   id: Date.now().toString(36) + '-' + ++pictures + '-' + Math.random().toString(36).slice(2, 8),
   canvas,
   blob: null,
