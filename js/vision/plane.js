@@ -309,7 +309,7 @@
     const edge = points.some(p => p.x <= 2 || p.y <= 2 || p.x >= im.width - 3 || p.y >= im.height - 3);
     const corners = frame(im);
     const safe = corners.every(p => dot(n, ray(im, p)) > FOCAL * max(im.width, im.height) * 0.4);
-    const at = (edge && safe ? corners : points).map(view.to);
+    const at = (edge && safe ? points.concat(corners) : points).map(view.to);
     let x0 = min(...at.map(p => p.x));
     let y0 = min(...at.map(p => p.y));
     let x1 = max(...at.map(p => p.x));
